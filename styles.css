@@ -2182,3 +2182,68 @@
 .vvc-import-status.is-error {
   color: var(--text-error);
 }
+
+/* Attachment inventory and cleanup review */
+.modal.vvc-attachments { width: min(800px, 92vw); }
+.vvc-attachments .modal-content { overflow-wrap: anywhere; }
+.vvc-attachment-bar, .vvc-attachment-tabs, .vvc-attachment-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vvc-attachment-bar, .vvc-attachment-tabs {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.vvc-attachment-bar > span { margin-right: auto; color: var(--text-muted); }
+.vvc-attachment-tabs button[aria-pressed="true"] {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.vvc-attachments input.vvc-attachment-search { width: 100%; margin-bottom: 10px; }
+.vvc-attachment-list {
+  max-height: 42vh;
+  overflow-y: auto;
+  padding: 0 10px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+}
+.vvc-attachment-row { padding: 10px 0; font-size: var(--font-ui-small); }
+.vvc-attachment-row + .vvc-attachment-row { border-top: 1px solid var(--background-modifier-border); }
+label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
+.vvc-attachment-path { flex: 1; min-width: 0; white-space: pre-wrap; }
+.vvc-attachment-path small, .vvc-attachment-size, .vvc-attachment-state { color: var(--text-muted); }
+.vvc-attachment-size { font-variant-numeric: tabular-nums; }
+.vvc-attachment-state { width: 8em; text-align: right; }
+.vvc-attachment-warning { color: var(--text-warning); }
+
+.vvc-attachment-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+.vvc-attachment-nav button {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  color: var(--text-muted);
+  padding: 6px 8px;
+  height: auto;
+  border-bottom: 2px solid transparent;
+}
+.vvc-attachment-nav button:hover { color: var(--text-normal); }
+.vvc-attachment-nav button[aria-current="page"] {
+  color: var(--text-accent);
+  border-bottom-color: var(--interactive-accent);
+  font-weight: var(--font-semibold);
+}
+.vvc-attachments .vvc-attachment-bar[hidden] { display: none; }
+.vvc-attachments .vvc-modal-actions { flex-wrap: wrap; }
+.vvc-attachment-row .vvc-attachment-path > small { display: block; margin-top: 3px; }
+@media (max-width: 640px) {
+  .vvc-attachment-nav { display: grid; grid-template-columns: repeat(2, 1fr); }
+  .vvc-attachment-row { gap: 6px; }
+  .vvc-attachment-state { width: auto; }
+}

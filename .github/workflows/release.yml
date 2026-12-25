@@ -3,7 +3,7 @@ name: Publish Obsidian plugin release
 on:
   push:
     tags:
-      - '*.*.*'
+      - '[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
@@ -21,37 +21,28 @@ jobs:
         run: |
           python3 - <<'PY'
           import hashlib, json, os, pathlib
-          root=pathlib.Path('.')
-          tag=os.environ['RELEASE_TAG']
-          manifest=json.loads((root/'manifest.json').read_text())
-          assert tag==manifest['version'], (tag,manifest['version'])
-          assert manifest['id']=='vault-version-control'
-          for item in ['main.js','manifest.json','styles.css']:
-              assert (root/item).is_file() and (root/item).stat().st_size>0
-          if tag=='0.1.41':
-              expected={
-                'main.js':'ae32a3549ea585feff660f250fa8045bd246bea10663d0050113fc4f2d7017fb',
-                'manifest.json':'4071e1b22d074b7f08df639fe175f2fe1b71d97d9a69b0e39ad962c76043ee59',
-                'styles.css':'005dfb03680c14249a6460afbde347f0eefa1e83940c4c7956b877bd59201699',
-              }
-              for name, digest in expected.items():
-                  assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest, name
-          if tag=='0.1.42':
-              expected={
-                'main.js':'ae32a3549ea585feff660f250fa8045bd246bea10663d0050113fc4f2d7017fb',
-                'manifest.json':'ea20b2ce287335429925fe57f31435b3219ddfb75a7a72ecc240408827f5f4c9',
-                'styles.css':'e0fdfe4dbf9bff2d5898040cad1803888e3c903e8490c691824b2edde3c3df0c',
-              }
-              for name, digest in expected.items():
-                  assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest, name
-          if tag=='0.1.49':
-              expected={
-                'main.js':'41ecd5cda3cd4bd1cc8b6dfbb1be534650e7711c0e12fbe10daabcf1e3e53763',
-                'manifest.json':'bd5a275b6f8be2fb6d78c45de5323ce76b935fa12eb3dc8b635b4b12fb327b31',
-                'styles.css':'b0213ac302d19ecbaceb79feb16ea1d1faa04d0213ab86994915ea51983e23e8',
-              }
-              for name, digest in expected.items():
-                  assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest, name
+          tag = os.environ['RELEASE_TAG']
+          expected = {
+              '0.3.0': {
+                  'main.js': '3dd37741cfa5f55822be3884fe2593ec5b029f796193f2b128f9a4c2046ff86d',
+                  'manifest.json': '316a197445c8a1e821ffbcbef4181b52df6c8b4acc31e6c19b08e5959000130b',
+                  'styles.css': '00cc5b6591c4ec52dfbd64416e3919ae4fb6222f7d12d06beac099fb432841aa',
+              },
+          }
+          if tag not in expected:
+              raise SystemExit('Missing approved runtime hashes for tag')
+          for name, digest in expected[tag].items():
+              file = pathlib.Path(name)
+              if file.is_symlink() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+                  raise SystemExit('Unexpected runtime file: ' + name)
+          manifest = json.loads(pathlib.Path('manifest.json').read_text())
+          versions = json.loads(pathlib.Path('versions.json').read_text())
+          if manifest['id'] != 'vault-version-control' or manifest['version'] != tag:
+              raise SystemExit('Manifest mismatch')
+          if versions.get(tag) != manifest['minAppVersion']:
+              raise SystemExit('Compatibility mapping mismatch')
+          if not pathlib.Path('docs', 'RELEASE_NOTES_' + tag + '.md').is_file():
+              raise SystemExit('Missing release notes')
           PY
       - name: Attest release runtime files
         uses: actions/attest@v4

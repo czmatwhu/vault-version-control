@@ -16,9 +16,15 @@ Right-click a file in Obsidian File Explorer or in the plugin's changed-file lis
 
 Historical Markdown snapshots can be previewed. Choose **Use this version** to copy an earlier version into your *current working tree*. It does **not** rewind the branch HEAD. Inspect the result and commit it if desired. Existing work is protected by safety checks, but maintain your own independent backups.
 
+**Use this version** can restore large binary files. Git writes to a temporary file and the plugin verifies its size and Git object ID before replacing your file. The plugin checks the working file, staged entry, branch and HEAD against the state captured before confirmation. If a concurrent edit prevents rollback, keep the current file and inspect the original backup at the path shown in the error. Choose **Show backup** in the persistent notice to locate it. Allow enough free disk space for the historical file and a backup of the current file. History preview and comparison still use in-memory buffers with separate limits.
+
+When Git detects a move and you recreate the old path, its history shows **Renamed to** with the destination. That event remains separate from the local file. Interacting with **View Git change** on a combined removal row preserves the current comparison selection.
+
 ## 3. Compare two text files
 
 Right-click a text file and select **Compare with…**, then choose another file. The comparison view is read-only: both originals remain unchanged.
+
+File History disables Compare for unsupported file extensions. The comparison reader also rejects NUL bytes and invalid UTF-8, including in files with a text extension. Binary files still support restoration.
 
 Features include side-by-side lines, line numbers, inline added/removed highlights, optional wrapping and grid lines, clickable difference overview ruler, synchronized horizontal movement, adaptive stacked layout in narrow windows, incremental rendering for large files, and fonts matching the active Obsidian theme.
 
@@ -51,13 +57,78 @@ Automatic cloud sync, general conflict merging/rebasing and force push are outsi
 
 **Ignore from Git** in the file explorer and **Ignore files or folders…** in Version Control support individual files and whole Vault folders. A folder rule excludes its contents recursively. Ordinary Ignore actions run without a confirmation; selections covering 100 or more tracked files require one confirmation. The plugin stages only the new ignore rules and the tracked-file removals, without staging unrelated existing `.gitignore` worktree edits. Local files are always kept. Multiple Ignore actions need no intermediate commits, and the latest pending Ignore can be safely undone from the result notice. Staged deletions with a local file still present are labeled **Stopped tracking** in Changes, including after restarting the plugin. Existing Git history is not rewritten. **File History** displays commits that removed a file from Git as removal events, without offering View or Use this version as though a file blob still existed. A removal event is not a file version and is not selectable for ordinary content Compare; it instead offers read-only **View Git change** showing the actual Git deletion patch. Compare accepts the **Current local file** (including an ignored/untracked file, if still on disk) and historical versions containing real file content. When the current untracked file is still on disk and its newest exact-path Git history event is a removal, the Compare timeline visually merges that removal into the current-file row as a single compact metadata line (`Saved on disk · Removed from Git in <commit> · <date>`); **View Git change** remains accessible without changing the A/B selection. All other events remain separate. Diff labels saved-on-disk content versus committed content and excludes unsaved editor changes. Saved legacy Diff tabs referencing removal events fail safely instead of treating absence as an empty file. Restoration of an older real version preserves existing ignore rules and will not re-track a file. The restore operation never physically deletes a local file just because a selected historical commit lacks that file.
 
-## 8. Settings and optional developer support
+## 8. Attachment Management
+
+Open **Version Control → ⋯ → Attachment Management…** or use **Manage attachments** or **Scan orphaned attachments** from the command palette. Both commands start a read-only scan and work without a Git repository. Save your notes first and wait for Obsidian to finish indexing.
+
+The window has four sections. **Local files** and **Broken links** cover the entire vault. **Remote attachments** retains the note, folder or vault scope used to open the window. **Cleanup history** shows previous attempts, including those from earlier sessions. Changing sections clears pending selections. Switching between categories or pages within a scan keeps selections. Lists display up to 50 entries per page. A batch restore includes all remaining files in that batch across pages. Review the complete list before confirming.
+
+### Review orphaned attachments
+
+The scanner looks for local links in visible Markdown files across the vault, including notes ignored by Git. It combines saved text and Obsidian metadata to check wiki links, embeds, aliases, PDF page fragments, Markdown links, reference definitions, HTML and frontmatter. It also checks Canvas and Excalidraw files. Canvas file paths are checked both literally and after URL decoding so that names such as `a%20b.png` and `a b.png` are protected together. Hidden paths, the vault configuration folder and active history previews are excluded. Files left over from earlier preview sessions still count as sources.
+
+| Category | What it means |
+| --- | --- |
+| Orphaned | No reference or protection was found. Only these rows can be selected. |
+| Referenced | A Markdown reference was found. The row shows an example source. |
+| Protected | Examples include drawing resources, open attachments, files modified within 24 hours, hard links, staged or modified files, and files inside nested repositories. |
+| Uncertain | A name is ambiguous or the scanner found a possible reference it could not resolve confidently. |
+
+Candidates include PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, HEIC, PDF, MP3, M4A, OGG, WAV, FLAC, WebM, MP4, MOV, MKV, OGV and 3GP. Other file types are never selected. A visible symbolic link, unreadable source or incomplete index can prevent the scan from finishing.
+
+1. Filter by path and inspect the size and Git state. The default selection is empty. **Select page** adds up to 50 visible rows. Selections persist across filters and pages. **Rescan** clears them.
+2. Choose **Review selection** and check the full list. Verify dynamic links and plugin-managed resources yourself. An attachment whose name occurs in sample text may be retained conservatively. A computed path or an opaque plugin format can be missed. Keep a separate backup, especially for ignored and untracked files.
+3. **Move to trash** repeats the scan, checks for changes and asks Obsidian to move each file to the vault’s local `.trash` folder. The plugin never empties trash or automatically stages, commits or pushes these changes. If a name collides in trash, review the existing copy before retrying.
+4. Cancellation or an error stops further moves. Check the result list for files already moved. Use **Cleanup history** to review the original paths and undo completed moves. The size displayed is the sum of file sizes. Moving to local trash does not immediately free disk space or shrink existing Git history.
+
+If Obsidian reports unresolved local media links, select **Broken links** and filter by source note or missing target. **Open note** opens the source for inspection. This read-only list depends on the Obsidian index and does not test remote URLs or restore files.
+
+### Recover cleaned attachments
+
+Open **Attachment Management → Cleanup history** after cleanup or after restarting Obsidian. Choose **Restore** for one file or **Review batch** for the remaining files from a cleanup. For batches of more than 50 files, review each page. Confirmation applies to every listed file across all pages. Then confirm **Restore to original paths**. The plugin checks the trash copy's identity and SHA-256 digest and requires an existing original folder. It uses an exclusive hard link before removing the trash entry. If the filesystem cannot create hard links, inspect both paths and recover manually. Git staging and history are unchanged.
+
+- Occupied destinations, missing or altered copies, unsafe paths and incompatible Git states are skipped. Review the results before resolving conflicts. A batch may restore only some files. A failed item can be retried after the conflict is resolved.
+- The plugin saves one JSON record per attempted move under `<vault config>/plugins/vault-version-control/cleanup-history/`. Each record includes the original attachment path, size, cleanup time, batch ID, Git state, digest and, after verification, the actual trash path and file identity. These records contain no attachment bytes. If the plugin directory is synced or tracked, paths and metadata may be shared. Records persist until removed. Back up the directory before uninstalling.
+- **Unverified** means the plugin could not confirm completion, including after an interruption. Check the original path and both the flat and nested paths in `.trash` manually. The plugin never automatically restores pending records. A cleared trash folder or a deleted record prevents automatic recovery.
+
+## 9. Localize remote images and PDFs
+
+Save your notes before starting. Back up important content and try a single note first.
+
+| Scope | Entry point |
+| --- | --- |
+| Current note | Run **Localize remote images and PDFs in current note** or right-click the Markdown file. |
+| Folder and descendants | Right-click a folder and select **Localize remote attachments in folder…**. |
+| Entire vault | Run **Scan remote attachments in vault**, choose **Scan remote attachments…** in the sidebar, or select **Remote attachments** after opening **Manage attachments**. |
+
+1. Scanning reads saved Markdown locally, including Git-ignored notes. Hidden paths, history previews and Excalidraw Markdown are excluded. This includes drawing notes identified by an `excalidraw-plugin` property even when the filename ends in plain `.md`. No resources are selected automatically.
+2. Check the **Images** and **PDF** tabs. A row represents one URL and lists all affected notes in the chosen scope. The filter affects which rows are visible. Selection persists across tabs, filters and pages. Selecting a shared URL updates every listed occurrence, including those in other notes.
+3. Use **Review selection** to check the full list. **Download & update** contacts the selected servers and permitted redirect destinations. The request includes any URL query parameters even though the preview hides them. The plugin does not send browser cookies or authorization headers. Only select trusted resources.
+4. Review the Git state beside each updated note, saved attachment and reused file. **Ignored** and **Untracked** files may be missing from Git history. **Unknown** means the plugin could not verify the current state. Refresh Version Control before committing. A downloaded or reused attachment can be ignored by Git. Check that the note and the file it depends on are tracked before relying on Git history. This operation does not stage, commit or push changes.
+
+**Troubleshooting downloads.** The results identify each failed resource by review number, type, host and source note. The line and column refer to the first occurrence in each note at scan time. Query strings and raw network errors stay out of the report. **Open note** opens the source. **Retry failed** rescans and presents the remaining failed URLs in their original notes for confirmation. **Review this resource** narrows the review to one URL.
+
+**Restricted networks.** The downloader uses the system resolver. If a host returns any non-public address, including a private proxy address, the download stops. With all-public answers, compatible runtimes can try multiple verified addresses. The plugin does not override DNS or disable TLS verification. To use a trusted copy you already have, review a single resource, click **Choose local copy**, check the file and affected notes, then click **Use local copy**. This sends no download request. File size, type and note checks still apply. You must verify that the copy corresponds to the selected URL.
+
+**Supported formats.** PNG, JPEG, WebP, GIF, AVIF, static SVG and PDF. Direct Markdown links with supported extensions, image embeds (including extensionless endpoints), unambiguous reference definitions and embedded Wiki links are supported. Use URLs ending in `.pdf` for PDFs. Embeds with other filename extensions such as `.wav`, `.webm` or `.php` are skipped. The scanner skips ordinary web pages, audio, video, HTML tags, frontmatter, code examples, Obsidian comments and math spans or blocks. The plugin checks response types and file signatures. It does not perform malware scanning or fully decode each file.
+
+**Storage.** Identical URLs share one download in a batch, excluding fragments such as `#page=3`. Identical content can reuse a verified file anywhere in the visible vault. New files use the first linked note’s Obsidian attachment location and a content hash suffix. Publication requires a filesystem supporting hard links and does not overwrite an existing path. Markdown destinations use encoded relative paths from each note. Wiki embeds use vault paths. Titles, alternative text, dimensions, escaped Wiki separators in tables and URL fragments are preserved. The plugin checks whether it can represent every selected link for a URL before saving a new file or scheduling edits for that URL. Later writes are independent per note.
+
+**Limits and recovery.** Public HTTPS on port 443 only, up to four redirects, three simultaneous downloads, 2 MiB per SVG, 20 MiB per other file, 200 MiB per batch and 30 seconds per URL including up to two transient retries. Unsuccessful resources keep their original links. If the source or saved attachment changes, the affected write is skipped. Cancellation stops further work and leaves completed writes in place. Review the saved-file list for unlinked files. Attachment Management protects recently modified files for 24 hours.
+
+### Static SVG
+
+Downloads and local copies must be UTF-8 SVG documents with the SVG namespace. The plugin accepts basic shapes, paths, text, gradients, clipping paths, simple inline styles and same-file paint references. It limits each document to 2 MiB, 20,000 elements and 64 levels of nesting.
+
+Scripts, event handlers, animation, external resources, DTDs, embedded HTML, `<image>`, `<use>`, `<style>` and compressed SVGZ files are unsupported. The plugin saves accepted files unchanged. If validation fails, the original link stays in place. To retry, export a static copy from a trusted source and use **Choose local copy**.
+
+## 10. Settings and optional developer support
 
 Under **Settings → Vault Version Control**, use **Auto detect** to select a Git executable or specify a custom Git path. Configure the commit author identity using either Git configuration or this vault's dedicated identity settings.
 
 At the bottom, **Support Development** displays an optional link when the plugin manifest defines a valid funding URL. It reads the same manifest metadata used by Obsidian's native **Donate** menu. **Open in browser** uses the system default external browser. Supporting the developer is completely optional.
 
-## 9. Troubleshooting
+## 11. Troubleshooting
 
 **Git cannot be found:** Install Git, recheck Settings, and (on macOS) ensure Command Line Tools and the Xcode license are configured if needed.
 
@@ -71,4 +142,4 @@ At the bottom, **Support Development** displays an optional link when the plugin
 
 ---
 
-*Documentation for Vault Version Control 0.1.49; October 2026.*
+*Documentation for Vault Version Control 0.3.0.*

@@ -13,7 +13,10 @@ Vault Version Control is a desktop plugin for tracking changes, inspecting earli
 - **Compare text files:** Read-only side-by-side diffs, inline highlights, line numbers, wrapping, a difference overview, theme-matched typography, and large-file rendering.
 - **Explore vault history:** Branch-aware commit graph, full commit messages, **Start Here** to branch from an older commit, and protected branch switching.
 - **Use remote Git:** Preview and initialize from remote history, connect a destination remote, fetch, and push the current branch without forcing.
-- **Manage ignored files and folders:** Ignore files or folders without deleting local content. Stage only new ignore rules, undo the latest Ignore before committing, and compare current saved files with earlier committed versions.
+- **Manage ignored files and folders:** Ignore individual Vault files or entire folders in one step. New ignore rules are precisely staged without staging unrelated user edits; repeat Ignore as needed and safely undo the latest action before committing. Large tracked folders require confirmation.
+- **Attachment Management** brings Local files, Remote attachments, Broken links and Cleanup history into one window. Changing sections clears pending selections.
+- **Review orphaned attachments:** Scan local images, audio, video and PDFs, inspect references and Git status, and move selected files to the vault trash after a second check. Use **Cleanup history** to restore verified trash copies individually or by batch. Available from the command palette even without a repository.
+- **Localize remote attachments:** Preview HTTPS images (including [static SVG](docs/FEATURES.md#static-svg)) and PDFs in a note, folder or the vault, download selected resources, and update verified Markdown links. Check Git status for updated notes, saved files and reused attachments in the results. Review broken local attachment links in Attachment Management.
 - **Support development:** Optional funding entry in plugin Settings and Obsidian's native Donate menu.
 
 See the **[feature overview and user guide](docs/FEATURES.md)** for workflows, precautions, and limitations.
@@ -44,22 +47,15 @@ Configure Git detection and commit identity under **Settings → Vault Version C
 
 ## Limits and privacy
 
+Remote attachment scans are local. Confirming **Download & update** sends selected URLs, including query parameters, to their hosts and follows permitted HTTPS redirects. Only select sources you trust. Review failures by source note and retry them after a fresh scan. For a single resource, **Choose local copy** lets you supply a trusted file without a network request. Downloaded files can be included in later Git commits.
+
 This plugin is not an automatic sync service, a full Git client, or a substitute for backups. **Fetch** does not merge files into the vault. Force push and general merge/rebase workflows are not supported. Before pushing a vault, inspect *all reachable Git history* for personal information and secrets, not just the current files.
 
-## Development
+The plugin uses the installed Git executable and may create temporary files for imports, comparisons and recovery. Remote Git operations contact the configured servers. Donation links open PayPal only when selected. The plugin sends no telemetry.
 
-Install dependencies with **npm install**, then run **npm run check**, **npm run build**, and **npm test**.
+## Source availability
 
-The installable runtime consists only of **main.js**, **manifest.json**, and **styles.css**. The prior long-form README and change history is preserved in [historical development notes](docs/release-history.md).
-
-
-## Source code and data access
-
-The TypeScript source and development history are maintained in a separate private repository. The compiled plugin JavaScript and release assets are publicly accessible here. Obsidian's Community Directory can be granted access to the private source for build verification.
-
-**Network access:** User-requested remote Git operations (such as Initialize from Remote, Fetch and Push) contact user-configured Git servers. The optional donation action opens PayPal only after clicking. No telemetry is sent.
-
-**Local access:** The plugin invokes an installed Git executable and may create temporary files outside the vault for remote preparation and safe comparison. It accesses vault files and local Git metadata to operate.
+The compiled JavaScript and installation files are public. The TypeScript source and development history are maintained in a separate private repository. Obsidian’s Community Directory can be granted access for build verification.
 
 ## License and support
 
