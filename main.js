@@ -10493,13 +10493,13 @@ var AttachmentManagerModal = class extends import_obsidian7.Modal {
     this.trashView = 0;
     this.folderSelection = /* @__PURE__ */ new Set();
     this.category = "Orphaned";
-    const saved = host.app.loadLocalStorage?.(preferencesKey);
+    const saved = this.loadPreferences();
     this.preferences = {
       compact: saved?.compact === true,
       grouped: saved?.grouped === true,
       thumbnails: saved?.thumbnails !== false,
       section: saved?.section || "Local files",
-      category: categories.includes(saved?.category) ? saved.category : "Orphaned",
+      category: saved.category && categories.includes(saved.category) ? saved.category : "Orphaned",
       orders: { ...saved?.orders },
       pages: { ...saved?.pages }
     };
@@ -10518,8 +10518,25 @@ var AttachmentManagerModal = class extends import_obsidian7.Modal {
   get localState() {
     return this.state(this.category);
   }
+  get storageKey() {
+    return preferencesKey + ":" + JSON.stringify([this.host.root, this.host.app.vault.configDir]);
+  }
   remember() {
-    this.host.app.saveLocalStorage?.(preferencesKey, this.preferences);
+    try {
+      window.localStorage.setItem(this.storageKey, JSON.stringify(this.preferences));
+    } catch {
+    }
+  }
+  loadPreferences() {
+    try {
+      const stored = window.localStorage.getItem(this.storageKey);
+      if (stored) return JSON.parse(stored) ?? {};
+      const { appId } = this.host.app;
+      const legacy = appId && window.localStorage.getItem(appId + "-" + preferencesKey);
+      return legacy ? JSON.parse(legacy) ?? {} : {};
+    } catch {
+      return {};
+    }
   }
   invalidate() {
     this.scanRevision = -1;
@@ -15326,7 +15343,7 @@ var RemoteRepositoryModal = class extends import_obsidian10.Modal {
     const error = htmlEl(content2, "div", "vvc-inline-error");
     const actions = htmlEl(content2, "div", "vvc-modal-actions vvc-github-create-actions");
     const setup = buttonEl(actions, "Set up GitHub CLI", "vvc-button");
-    setup.style.display = "none";
+    setup.hidden = true;
     setup.addEventListener("click", () => new GitHubCliHelpModal(this.plugin).open());
     const back = buttonEl(actions, "Back", "vvc-button");
     back.addEventListener("click", () => this.showChoice());
@@ -15337,7 +15354,7 @@ var RemoteRepositoryModal = class extends import_obsidian10.Modal {
       name2.disabled = true;
       visibility.disabled = true;
       error.replaceChildren();
-      setup.style.display = "none";
+      setup.hidden = true;
       try {
         const result = await this.plugin.git.createGithubRepository(
           name2.value,
@@ -15365,7 +15382,7 @@ var RemoteRepositoryModal = class extends import_obsidian10.Modal {
         }
         back.disabled = false;
         if (/GitHub CLI \(gh\) is not installed|GitHub CLI is not signed in/.test(error.textContent)) {
-          setup.style.display = "";
+          setup.hidden = false;
         }
       } finally {
         name2.disabled = false;
@@ -16376,7 +16393,7 @@ var DiffView = class extends import_obsidian10.ItemView {
     if (this.state.wrapLines !== false) {
       this.horizontalOffset = 0;
       for (const element of Array.from(content2.querySelectorAll(".vvc-diff-code-content"))) {
-        element.style.transform = "";
+        element.style.removeProperty("transform");
       }
     } else {
       if (this.diffBodyEl) this.installHorizontalVisibilityObserver(this.diffBodyEl);
@@ -18092,6 +18109,7 @@ var VersionControlView = class extends import_obsidian10.ItemView {
       segment.style.left = `${laneX(lane)}px`;
       segment.style.top = top;
       segment.style.bottom = bottom;
+      return segment;
     };
     const addHorizontal = (fromLane, toLane, top, extraClass = "") => {
       if (fromLane === toLane) return;
@@ -18113,12 +18131,8 @@ var VersionControlView = class extends import_obsidian10.ItemView {
     }
     if (!laneRow.startsHere) {
       for (const incomingLane of laneRow.incomingLanes) {
-        addVertical(incomingLane, "0", `calc(100% - ${nodeCenterY}px)`, "vvc-lane-incoming");
-        const above = lanesEl.lastElementChild;
-        if (above) {
-          above.style.bottom = "auto";
-          above.style.height = `${nodeCenterY}px`;
-        }
+        const above = addVertical(incomingLane, "0", "auto", "vvc-lane-incoming");
+        above.style.height = `${nodeCenterY}px`;
         addHorizontal(incomingLane, laneRow.nodeLane, `${nodeCenterY}px`, "vvc-lane-incoming");
       }
     }
@@ -18639,8 +18653,6 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
     this.closeHistoryPreviewLeaves();
     void this.removeAllHistoryPreviewFiles();
     this.fileHistoryPopover?.destroy();
-    this.app.workspace.detachLeavesOfType(VIEW_TYPE);
-    this.app.workspace.detachLeavesOfType(DIFF_VIEW_TYPE);
   }
   captureTypographyFromElement(element) {
     const style = window.getComputedStyle(element);
@@ -18681,9 +18693,8 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
   }
   probeMarkdownTypography(host) {
     const probe = document.createElement("div");
-    probe.className = "workspace-leaf-content";
+    probe.className = "workspace-leaf-content vvc-markdown-typography-probe";
     probe.setAttribute("data-type", "markdown");
-    probe.style.cssText = "position:absolute;left:-10000px;top:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none";
     const source2 = document.createElement("div");
     source2.className = "view-content markdown-source-view mod-cm6 is-live-preview";
     const editor = document.createElement("div");

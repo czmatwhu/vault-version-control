@@ -994,6 +994,10 @@
   justify-content: flex-end;
 }
 
+.vvc-github-create-actions > [hidden] {
+  display: none;
+}
+
 .vvc-github-create-actions {
   flex-wrap: wrap;
 }
@@ -1477,6 +1481,17 @@
   padding: 2px 8px;
   color: var(--text-normal);
   tab-size: 4;
+}
+
+.vvc-markdown-typography-probe {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .vvc-diff-code-content {
