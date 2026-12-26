@@ -2274,3 +2274,97 @@ label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
 .vvc-image-cleanup .vvc-attachment-list { max-height: 20vh; }
 .vvc-image-cleanup .vvc-attachment-path { overflow-wrap: anywhere; font-weight: var(--font-semibold); }
 .vvc-image-cleanup label { cursor: pointer; }
+
+.vvc-note-delete summary { cursor: pointer; padding: 8px 0; font-weight: var(--font-medium); }
+.vvc-note-delete .vvc-attachment-list { max-height: 20vh; }
+
+.modal.vvc-attachments:has(.vvc-attachment-nav) {
+  width: min(1100px, 94vw);
+  max-width: 94vw;
+  max-height: 92vh;
+  padding: 16px 20px;
+}
+.vvc-attachments:has(.vvc-attachment-nav) .modal-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.vvc-attachments .vvc-modal-title { margin: 0 26px 8px 0; }
+.vvc-attachment-nav { margin-bottom: 4px; }
+.vvc-attachments :is(.vvc-attachment-bar,.vvc-attachment-tabs) { margin: 5px 0; gap: 8px; }
+.vvc-attachments .vvc-bulk-filters .vvc-attachment-search { flex: 2 1 200px; margin: 0; }
+.vvc-attachments .vvc-bulk-filters select { min-width: 108px; }
+.vvc-attachments .vvc-bulk-filters ~ .vvc-attachment-list,
+.vvc-attachments .modal-content > .vvc-attachment-list,
+.vvc-attachments .vvc-batches > .vvc-attachment-list {
+  max-height: 57vh;
+  min-height: 95px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.vvc-attachments .vvc-batches { display: flex; flex-direction: column; min-height: 0; }
+.vvc-attachment-bar .vvc-attachment-path { min-width: min(220px,100%); }
+.vvc-attachments .vvc-media-row { padding: 5px 0; min-height: 46px; }
+.vvc-media-row:has(input) { cursor: pointer; }
+.vvc-media-row:hover { background: var(--background-modifier-hover); }
+.vvc-attachments .vvc-media-row .vvc-thumb,
+.vvc-attachments .vvc-more {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+.vvc-thumb img { width: 100%; height: 100%; object-fit: contain; border-radius: 4px; }
+.vvc-attachments .vvc-file-name, .vvc-attachments .vvc-file-folder {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vvc-attachments .vvc-compact .vvc-file-folder { display: none; }
+.vvc-attachments .vvc-compact .vvc-media-row { min-height: 30px; padding: 2px 0; }
+.vvc-attachments .vvc-compact .vvc-media-row :is(.vvc-thumb,.vvc-more) { height: 24px; width: 24px; }
+.vvc-git-state { color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.vvc-attachments summary { cursor: pointer; color: var(--text-accent); }
+.vvc-attachments .vvc-source, .vvc-link-matches button {
+  display: block; font-size: var(--font-ui-small); white-space: normal; height: auto;
+  text-align: left; margin: 5px 0; padding: 4px 8px;
+}
+.vvc-attachments .vvc-batch { padding: 6px 0; border-bottom: 1px solid var(--background-modifier-border); }
+.vvc-batch-description { margin-left: 10px; }
+.vvc-batch .vvc-file-name { font-size: var(--font-ui-small); color: var(--text-muted); }
+.vvc-batch-details:not(:empty), .vvc-link-details { padding: 4px 12px; }
+.vvc-attachments .vvc-danger-link { color: var(--text-error); background: transparent; box-shadow: none; }
+.vvc-attachments .vvc-attachment-warning strong { margin-right: auto; }
+.vvc-attachments .vvc-attachment-bar[hidden], .vvc-batch-details button[hidden] { display: none; }
+.vvc-attachments .vvc-scan-issues summary { color: var(--text-warning); }
+.vvc-attachments .vvc-scan-issues .vvc-attachment-list { max-height: 18vh; }
+.modal.vvc-image-inspector { width: min(92vw,1100px); }
+.vvc-image-inspector img { width: 100%; max-height: 70vh; object-fit: contain; }
+@media (max-width: 720px) {
+  .modal.vvc-attachments:has(.vvc-attachment-nav) { padding: 12px; }
+  .vvc-attachments .vvc-bulk-filters select { flex: 1 1 40%; }
+  .vvc-attachments .vvc-attachment-tabs { gap: 2px; }
+  .vvc-attachments .vvc-attachment-tabs button { padding: 0 6px; }
+}
+.vvc-attachments .vvc-folder-name {
+  flex: 1; height: auto; min-width: 0; justify-content: flex-start;
+  padding: 6px; white-space: normal; text-align: left;
+  background: transparent; box-shadow: none;
+}
+.vvc-attachments .vvc-attachment-list .vvc-attachment-list { max-height: 34vh; }
+.vvc-attachments .vvc-stats { margin-right: auto; }
+.vvc-attachments .vvc-scan-warning { color: var(--text-muted); }
+.vvc-attachments .vvc-scan-warning:empty { display: none; }
+.vvc-attachments .vvc-protection {
+  width: fit-content; padding: 2px 6px; border-radius: var(--radius-s);
+  background: var(--background-secondary); color: var(--text-normal);
+}
+.vvc-attachments .vvc-stats summary { font-weight: var(--font-medium); }
+.vvc-attachments .vvc-attachment-bar > [hidden] { display:none; }
+.vvc-image-inspector .vvc-preview-caption { text-align: center; color: var(--text-muted); }
+.vvc-image-inspector .vvc-attachment-bar { justify-content: center; }
+.vvc-image-inspector .modal-title { overflow-wrap: anywhere; }

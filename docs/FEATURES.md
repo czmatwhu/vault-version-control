@@ -61,7 +61,23 @@ Automatic cloud sync, general conflict merging/rebasing and force push are outsi
 
 Open **Version Control → ⋯ → Attachment Management…** or use **Manage attachments** or **Scan orphaned attachments** from the command palette. Both commands start a read-only scan and work without a Git repository. Save your notes first and wait for Obsidian to finish indexing.
 
-The window has four sections. **Local files** and **Broken links** cover the entire vault. **Remote attachments** retains the note, folder or vault scope used to open the window. **Cleanup history** shows previous attempts, including those from earlier sessions. Changing sections clears pending selections. Switching between categories or pages within a scan keeps selections. Lists display up to 50 entries per page. A batch restore includes all remaining files in that batch across pages. Review the complete list before confirming.
+The window has four sections. **Local files** and **Broken links** cover the entire vault. **Remote attachments** retains the note, folder or vault scope used to open the window. **Trash** groups previous actions by batch. The window remembers filters and selections when switching sections. Rescanning keeps eligible selections with matching file identities. Lists display up to 50 entries per page. A batch restore includes all remaining files in that batch across pages. Review the complete list before confirming.
+
+Expand the storage summary to filter by media type and check trash usage. **Group by folder** shows each folder’s matching file count and total size. Select a folder to include all its matches, even when collapsed. **Select all** works across pages in both views. Shift-click selects or deselects a range. **Invert matches** leaves selections outside the filter unchanged.
+
+In the image preview, use the arrow keys to browse matches across pages. Enter toggles the focused selection button for orphaned images. Space or Escape closes the preview. The manager remembers the section, local category, unfiltered page, sort order, layout, density and thumbnail preference on this device. Selections reset when you close the manager.
+
+After cleanup, the ten-second notification offers **Undo** for that batch and **View trash**. In Trash, filter by action, date or recovery status, or sort by remaining size. **Clear restored records** removes only completed recovery records after confirmation. It keeps restored files and active recovery data.
+
+### Delete notes and exclusive attachments
+
+Right-click one or more Markdown notes in File Explorer and choose **Delete notes and exclusive attachments…**. For the active note, use the note menu or the command of the same name. You can assign a shortcut under **Settings → Hotkeys**. Obsidian’s built-in delete command continues to work independently.
+
+Before showing the dialog, the plugin saves edits in selected notes and waits for Obsidian to index them. Cancelling deletion keeps those edits saved. Open drafts in other notes also protect their attachments.
+
+The dialog groups all selected notes together. Expand the lists to review the files, sizes and sources of outside references. A supported local attachment qualifies only when a saved link or embed matches the Markdown index and no outside source appears to use it. Recently created attachments qualify here even during the 24-hour protection period for orphan scans. Shared, ambiguous, open and Git-modified attachments stay in the vault. Other Markdown files and remote resources are never included automatically. Dynamic plugin references may be invisible to the scanner.
+
+Confirmation runs a fresh check. After the move, newly empty subfolders under the attachment root are removed. Other notes keep their original links. In **Attachment Management → Trash**, choose **Restore** on the note deletion and confirm **Restore to original paths**. An occupied path blocks the whole batch. Emptying plugin trash permanently removes the saved notes as well as attachments.
 
 ### Review orphaned attachments
 
@@ -76,16 +92,16 @@ The scanner looks for local links in visible Markdown files across the vault, in
 
 Candidates include PNG, JPEG, GIF, WebP, BMP, SVG, AVIF, HEIC, PDF, MP3, M4A, OGG, WAV, FLAC, WebM, MP4, MOV, MKV, OGV and 3GP. Other file types are never selected. A visible symbolic link, unreadable source or incomplete index can prevent the scan from finishing.
 
-1. Filter by path and inspect the size and Git state. The default selection is empty. **Select page** adds up to 50 visible rows. Selections persist across filters and pages. **Rescan** clears them.
+1. Filter by path and inspect file sizes. Only **Modified** and **Staged** Git states appear in the list. The default selection is empty. **Select page** adds up to 50 visible rows. **Select all** adds every match across pages. **View selected** shows the complete selection. **Deselect hidden** removes selections outside the current filters. Click an image thumbnail or focus it and press Space to preview.
 2. Choose **Review selection** and check the full list. Verify dynamic links and plugin-managed resources yourself. An attachment whose name occurs in sample text may be retained conservatively. A computed path or an opaque plugin format can be missed. Keep a separate backup, especially for ignored and untracked files.
 3. **Move to trash** repeats the scan, checks for changes and asks Obsidian to move each file to the vault’s local `.trash` folder. The plugin never empties trash or automatically stages, commits or pushes these changes. If a name collides in trash, review the existing copy before retrying.
-4. Cancellation or an error stops further moves. Check the result list for files already moved. Use **Cleanup history** to review the original paths and undo completed moves. The size displayed is the sum of file sizes. Moving to local trash does not immediately free disk space or shrink existing Git history.
+4. Cancellation or an error stops further moves. Check the result list for files already moved. Use **Trash** to review the original paths and undo completed moves. The size displayed is the sum of file sizes. Moving to local trash does not immediately free disk space or shrink existing Git history.
 
 If Obsidian reports unresolved local media links, select **Broken links** and filter by source note or missing target. **Open note** opens the source for inspection. This read-only list depends on the Obsidian index and does not test remote URLs or restore files.
 
 ### Recover cleaned attachments
 
-Open **Attachment Management → Cleanup history** after cleanup or after restarting Obsidian. Choose **Restore** for one file or **Review batch** for the remaining files from a cleanup. For batches of more than 50 files, review each page. Confirmation applies to every listed file across all pages. Then confirm **Restore to original paths**. The plugin checks the trash copy's identity and SHA-256 digest and requires an existing original folder. It uses an exclusive hard link before removing the trash entry. If the filesystem cannot create hard links, inspect both paths and recover manually. Git staging and history are unchanged.
+Open **Attachment Management → Trash** after cleanup or after restarting Obsidian. Expand **Details** to restore individual attachments or a selection. **Restore batch…** includes the remaining files from a cleanup. Note deletions restore together. For batches of more than 50 files, review each page. Confirmation applies to every listed file across all pages. Then confirm **Restore to original paths**. The plugin checks the trash copy's identity and SHA-256 digest and requires an existing original folder. It uses an exclusive hard link before removing the trash entry. If the filesystem cannot create hard links, inspect both paths and recover manually. Git staging and history are unchanged.
 
 - Occupied destinations, missing or altered copies, unsafe paths and incompatible Git states are skipped. Review the results before resolving conflicts. A batch may restore only some files. A failed item can be retried after the conflict is resolved.
 - The plugin saves one JSON record per attempted move under `<vault config>/plugins/vault-version-control/cleanup-history/`. Each record includes the original attachment path, size, cleanup time, batch ID, Git state, digest and, after verification, the actual trash path and file identity. These records contain no attachment bytes. If the plugin directory is synced or tracked, paths and metadata may be shared. Records persist until removed. Back up the directory before uninstalling.

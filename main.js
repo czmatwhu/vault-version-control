@@ -2729,1096 +2729,8 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
-// src/attachments/files.ts
-var fs = require("fs");
-var attachmentPattern = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic|pdf|mp3|m4a|ogg|wav|flac|webm|mp4|mov|mkv|ogv|3gp)$/i;
-var imageExtensions = ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"];
-function remoteType(name2) {
-  const ext = /\.([^.\/]+)$/.exec(name2)?.[1].toLowerCase();
-  return ext === "pdf" ? "pdf" : ext && imageExtensions.includes(ext) ? "image" : null;
-}
-function visiblePath(host, name2) {
-  const config = host.app.vault.configDir;
-  return !name2.split("/").some((part) => !part || part.startsWith(".")) && name2 !== config && !name2.startsWith(config + "/") && !host.isPreview(name2);
-}
-function editablePath(host, name2) {
-  return visiblePath(host, name2) && !/(^|\/)~vault-version-control-history-preview-/.test(name2);
-}
-function fingerprint(s) {
-  return [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode, s.nlink].join(":");
-}
-function standaloneStamp(host, name2) {
-  if (!editablePath(host, name2)) throw new Error("Protected path.");
-  const stat2 = fs.lstatSync(host.checkedPath(name2));
-  if (!stat2.isFile() || stat2.nlink !== 1) throw new Error("Not a standalone file.");
-  return fingerprint(stat2);
-}
-
-// src/attachments/AttachmentFolders.ts
-var fs2 = require("fs");
-var path = require("path");
-function attachmentRoot(host) {
-  const setting = host.app.vault.getConfig?.("attachmentFolderPath");
-  if (typeof setting !== "string" || !setting || setting === "/" || setting === "." || setting.startsWith("./")) return "attachments";
-  const parts = [];
-  for (const part of setting.replace(/\/+$/, "").split("/")) {
-    if (/[{}$]/.test(part)) break;
-    if (!part || part.startsWith(".") || /[\\:]/.test(part)) return "attachments";
-    parts.push(part);
-  }
-  return parts.join("/") || "attachments";
-}
-function folderIdentity(info) {
-  return [info.dev, info.ino, info.birthtimeMs].join(":");
-}
-function folderPlan(folders, moved) {
-  const gone = new Set(moved?.map((name2) => name2.normalize("NFC")));
-  const plan = [];
-  for (let i = folders.length - 1; i >= 0; i--) {
-    const folder = folders[i];
-    if (moved && !folder.children.length) continue;
-    if (folder.children.every((child) => gone.has((folder.path + "/" + child).normalize("NFC")))) {
-      gone.add(folder.path.normalize("NFC"));
-      plan.push(folder);
-    }
-  }
-  return plan;
-}
-function checkedDirectory(host, name2, root) {
-  if (!name2.startsWith(root + "/") || !visiblePath(host, name2) || /[\\:]/.test(name2))
-    throw new Error("Outside the attachment folder.");
-  const absolute = host.checkedPath(name2);
-  let prefix = "";
-  for (const part of name2.split("/")) {
-    prefix = prefix ? prefix + "/" + part : part;
-    const dir = host.checkedPath(prefix);
-    const info = fs2.lstatSync(dir, { throwIfNoEntry: false });
-    if (info && !info.isDirectory()) throw new Error("Unsafe folder.");
-    if (info && fs2.lstatSync(path.join(dir, ".git"), { throwIfNoEntry: false }))
-      throw new Error("Nested repository.");
-  }
-  return absolute;
-}
-async function removeFolders(host, folders, signal, progress) {
-  const removed = [], skipped = [];
-  const root = attachmentRoot(host);
-  const ordered = [...folders].sort((a, b) => b.path.split("/").length - a.path.split("/").length);
-  for (const [i, folder] of ordered.entries()) {
-    if (i && i % 32 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
-    progress("Removing empty folders \xB7 " + (i + 1) + " / " + ordered.length);
-    if (signal.aborted) break;
-    host.checkReady();
-    try {
-      const absolute = checkedDirectory(host, folder.path, root);
-      const info = fs2.lstatSync(absolute);
-      if (!info.isDirectory() || folderIdentity(info) !== folder.identity || fs2.readdirSync(absolute).length)
-        throw new Error("Changed or not empty.");
-      fs2.rmdirSync(absolute);
-      removed.push(folder.path);
-    } catch (e) {
-      skipped.push(folder.path + " \xB7 " + e.message);
-    }
-  }
-  return { removed, skipped };
-}
-function ensureRestoreParents(host, name2) {
-  const root = attachmentRoot(host);
-  let prefix = "";
-  for (const part of name2.split("/").slice(0, -1)) {
-    prefix = prefix ? prefix + "/" + part : part;
-    const dir = host.checkedPath(prefix);
-    if (!fs2.lstatSync(dir, { throwIfNoEntry: false })) {
-      checkedDirectory(host, prefix, root);
-      fs2.mkdirSync(dir);
-    }
-    if (!fs2.lstatSync(dir).isDirectory() || fs2.lstatSync(path.join(dir, ".git"), { throwIfNoEntry: false }))
-      throw new Error("Unsafe or nested repository folder.");
-  }
-}
-
-// src/attachments/RemoteAttachmentPanel.ts
+// src/attachments/CleanupNotice.ts
 var import_obsidian2 = require("obsidian");
-
-// node_modules/entities/dist/esm/generated/decode-data-html.js
-var htmlDecodeTree = /* @__PURE__ */ new Uint16Array(
-  // prettier-ignore
-  /* @__PURE__ */ '\u1D41<\xD5\u0131\u028A\u049D\u057B\u05D0\u0675\u06DE\u07A2\u07D6\u080F\u0A4A\u0A91\u0DA1\u0E6D\u0F09\u0F26\u10CA\u1228\u12E1\u1415\u149D\u14C3\u14DF\u1525\0\0\0\0\0\0\u156B\u16CD\u198D\u1C12\u1DDD\u1F7E\u2060\u21B0\u228D\u23C0\u23FB\u2442\u2824\u2912\u2D08\u2E48\u2FCE\u3016\u32BA\u3639\u37AC\u38FE\u3A28\u3A71\u3AE0\u3B2E\u0800EMabcfglmnoprstu\\bfms\x7F\x84\x8B\x90\x95\x98\xA6\xB3\xB9\xC8\xCFlig\u803B\xC6\u40C6P\u803B&\u4026cute\u803B\xC1\u40C1reve;\u4102\u0100iyx}rc\u803B\xC2\u40C2;\u4410r;\uC000\u{1D504}rave\u803B\xC0\u40C0pha;\u4391acr;\u4100d;\u6A53\u0100gp\x9D\xA1on;\u4104f;\uC000\u{1D538}plyFunction;\u6061ing\u803B\xC5\u40C5\u0100cs\xBE\xC3r;\uC000\u{1D49C}ign;\u6254ilde\u803B\xC3\u40C3ml\u803B\xC4\u40C4\u0400aceforsu\xE5\xFB\xFE\u0117\u011C\u0122\u0127\u012A\u0100cr\xEA\xF2kslash;\u6216\u0176\xF6\xF8;\u6AE7ed;\u6306y;\u4411\u0180crt\u0105\u010B\u0114ause;\u6235noullis;\u612Ca;\u4392r;\uC000\u{1D505}pf;\uC000\u{1D539}eve;\u42D8c\xF2\u0113mpeq;\u624E\u0700HOacdefhilorsu\u014D\u0151\u0156\u0180\u019E\u01A2\u01B5\u01B7\u01BA\u01DC\u0215\u0273\u0278\u027Ecy;\u4427PY\u803B\xA9\u40A9\u0180cpy\u015D\u0162\u017Aute;\u4106\u0100;i\u0167\u0168\u62D2talDifferentialD;\u6145leys;\u612D\u0200aeio\u0189\u018E\u0194\u0198ron;\u410Cdil\u803B\xC7\u40C7rc;\u4108nint;\u6230ot;\u410A\u0100dn\u01A7\u01ADilla;\u40B8terDot;\u40B7\xF2\u017Fi;\u43A7rcle\u0200DMPT\u01C7\u01CB\u01D1\u01D6ot;\u6299inus;\u6296lus;\u6295imes;\u6297o\u0100cs\u01E2\u01F8kwiseContourIntegral;\u6232eCurly\u0100DQ\u0203\u020FoubleQuote;\u601Duote;\u6019\u0200lnpu\u021E\u0228\u0247\u0255on\u0100;e\u0225\u0226\u6237;\u6A74\u0180git\u022F\u0236\u023Aruent;\u6261nt;\u622FourIntegral;\u622E\u0100fr\u024C\u024E;\u6102oduct;\u6210nterClockwiseContourIntegral;\u6233oss;\u6A2Fcr;\uC000\u{1D49E}p\u0100;C\u0284\u0285\u62D3ap;\u624D\u0580DJSZacefios\u02A0\u02AC\u02B0\u02B4\u02B8\u02CB\u02D7\u02E1\u02E6\u0333\u048D\u0100;o\u0179\u02A5trahd;\u6911cy;\u4402cy;\u4405cy;\u440F\u0180grs\u02BF\u02C4\u02C7ger;\u6021r;\u61A1hv;\u6AE4\u0100ay\u02D0\u02D5ron;\u410E;\u4414l\u0100;t\u02DD\u02DE\u6207a;\u4394r;\uC000\u{1D507}\u0100af\u02EB\u0327\u0100cm\u02F0\u0322ritical\u0200ADGT\u0300\u0306\u0316\u031Ccute;\u40B4o\u0174\u030B\u030D;\u42D9bleAcute;\u42DDrave;\u4060ilde;\u42DCond;\u62C4ferentialD;\u6146\u0470\u033D\0\0\0\u0342\u0354\0\u0405f;\uC000\u{1D53B}\u0180;DE\u0348\u0349\u034D\u40A8ot;\u60DCqual;\u6250ble\u0300CDLRUV\u0363\u0372\u0382\u03CF\u03E2\u03F8ontourIntegra\xEC\u0239o\u0274\u0379\0\0\u037B\xBB\u0349nArrow;\u61D3\u0100eo\u0387\u03A4ft\u0180ART\u0390\u0396\u03A1rrow;\u61D0ightArrow;\u61D4e\xE5\u02CAng\u0100LR\u03AB\u03C4eft\u0100AR\u03B3\u03B9rrow;\u67F8ightArrow;\u67FAightArrow;\u67F9ight\u0100AT\u03D8\u03DErrow;\u61D2ee;\u62A8p\u0241\u03E9\0\0\u03EFrrow;\u61D1ownArrow;\u61D5erticalBar;\u6225n\u0300ABLRTa\u0412\u042A\u0430\u045E\u047F\u037Crrow\u0180;BU\u041D\u041E\u0422\u6193ar;\u6913pArrow;\u61F5reve;\u4311eft\u02D2\u043A\0\u0446\0\u0450ightVector;\u6950eeVector;\u695Eector\u0100;B\u0459\u045A\u61BDar;\u6956ight\u01D4\u0467\0\u0471eeVector;\u695Fector\u0100;B\u047A\u047B\u61C1ar;\u6957ee\u0100;A\u0486\u0487\u62A4rrow;\u61A7\u0100ct\u0492\u0497r;\uC000\u{1D49F}rok;\u4110\u0800NTacdfglmopqstux\u04BD\u04C0\u04C4\u04CB\u04DE\u04E2\u04E7\u04EE\u04F5\u0521\u052F\u0536\u0552\u055D\u0560\u0565G;\u414AH\u803B\xD0\u40D0cute\u803B\xC9\u40C9\u0180aiy\u04D2\u04D7\u04DCron;\u411Arc\u803B\xCA\u40CA;\u442Dot;\u4116r;\uC000\u{1D508}rave\u803B\xC8\u40C8ement;\u6208\u0100ap\u04FA\u04FEcr;\u4112ty\u0253\u0506\0\0\u0512mallSquare;\u65FBerySmallSquare;\u65AB\u0100gp\u0526\u052Aon;\u4118f;\uC000\u{1D53C}silon;\u4395u\u0100ai\u053C\u0549l\u0100;T\u0542\u0543\u6A75ilde;\u6242librium;\u61CC\u0100ci\u0557\u055Ar;\u6130m;\u6A73a;\u4397ml\u803B\xCB\u40CB\u0100ip\u056A\u056Fsts;\u6203onentialE;\u6147\u0280cfios\u0585\u0588\u058D\u05B2\u05CCy;\u4424r;\uC000\u{1D509}lled\u0253\u0597\0\0\u05A3mallSquare;\u65FCerySmallSquare;\u65AA\u0370\u05BA\0\u05BF\0\0\u05C4f;\uC000\u{1D53D}All;\u6200riertrf;\u6131c\xF2\u05CB\u0600JTabcdfgorst\u05E8\u05EC\u05EF\u05FA\u0600\u0612\u0616\u061B\u061D\u0623\u066C\u0672cy;\u4403\u803B>\u403Emma\u0100;d\u05F7\u05F8\u4393;\u43DCreve;\u411E\u0180eiy\u0607\u060C\u0610dil;\u4122rc;\u411C;\u4413ot;\u4120r;\uC000\u{1D50A};\u62D9pf;\uC000\u{1D53E}eater\u0300EFGLST\u0635\u0644\u064E\u0656\u065B\u0666qual\u0100;L\u063E\u063F\u6265ess;\u62DBullEqual;\u6267reater;\u6AA2ess;\u6277lantEqual;\u6A7Eilde;\u6273cr;\uC000\u{1D4A2};\u626B\u0400Aacfiosu\u0685\u068B\u0696\u069B\u069E\u06AA\u06BE\u06CARDcy;\u442A\u0100ct\u0690\u0694ek;\u42C7;\u405Eirc;\u4124r;\u610ClbertSpace;\u610B\u01F0\u06AF\0\u06B2f;\u610DizontalLine;\u6500\u0100ct\u06C3\u06C5\xF2\u06A9rok;\u4126mp\u0144\u06D0\u06D8ownHum\xF0\u012Fqual;\u624F\u0700EJOacdfgmnostu\u06FA\u06FE\u0703\u0707\u070E\u071A\u071E\u0721\u0728\u0744\u0778\u078B\u078F\u0795cy;\u4415lig;\u4132cy;\u4401cute\u803B\xCD\u40CD\u0100iy\u0713\u0718rc\u803B\xCE\u40CE;\u4418ot;\u4130r;\u6111rave\u803B\xCC\u40CC\u0180;ap\u0720\u072F\u073F\u0100cg\u0734\u0737r;\u412AinaryI;\u6148lie\xF3\u03DD\u01F4\u0749\0\u0762\u0100;e\u074D\u074E\u622C\u0100gr\u0753\u0758ral;\u622Bsection;\u62C2isible\u0100CT\u076C\u0772omma;\u6063imes;\u6062\u0180gpt\u077F\u0783\u0788on;\u412Ef;\uC000\u{1D540}a;\u4399cr;\u6110ilde;\u4128\u01EB\u079A\0\u079Ecy;\u4406l\u803B\xCF\u40CF\u0280cfosu\u07AC\u07B7\u07BC\u07C2\u07D0\u0100iy\u07B1\u07B5rc;\u4134;\u4419r;\uC000\u{1D50D}pf;\uC000\u{1D541}\u01E3\u07C7\0\u07CCr;\uC000\u{1D4A5}rcy;\u4408kcy;\u4404\u0380HJacfos\u07E4\u07E8\u07EC\u07F1\u07FD\u0802\u0808cy;\u4425cy;\u440Cppa;\u439A\u0100ey\u07F6\u07FBdil;\u4136;\u441Ar;\uC000\u{1D50E}pf;\uC000\u{1D542}cr;\uC000\u{1D4A6}\u0580JTaceflmost\u0825\u0829\u082C\u0850\u0863\u09B3\u09B8\u09C7\u09CD\u0A37\u0A47cy;\u4409\u803B<\u403C\u0280cmnpr\u0837\u083C\u0841\u0844\u084Dute;\u4139bda;\u439Bg;\u67EAlacetrf;\u6112r;\u619E\u0180aey\u0857\u085C\u0861ron;\u413Ddil;\u413B;\u441B\u0100fs\u0868\u0970t\u0500ACDFRTUVar\u087E\u08A9\u08B1\u08E0\u08E6\u08FC\u092F\u095B\u0390\u096A\u0100nr\u0883\u088FgleBracket;\u67E8row\u0180;BR\u0899\u089A\u089E\u6190ar;\u61E4ightArrow;\u61C6eiling;\u6308o\u01F5\u08B7\0\u08C3bleBracket;\u67E6n\u01D4\u08C8\0\u08D2eeVector;\u6961ector\u0100;B\u08DB\u08DC\u61C3ar;\u6959loor;\u630Aight\u0100AV\u08EF\u08F5rrow;\u6194ector;\u694E\u0100er\u0901\u0917e\u0180;AV\u0909\u090A\u0910\u62A3rrow;\u61A4ector;\u695Aiangle\u0180;BE\u0924\u0925\u0929\u62B2ar;\u69CFqual;\u62B4p\u0180DTV\u0937\u0942\u094CownVector;\u6951eeVector;\u6960ector\u0100;B\u0956\u0957\u61BFar;\u6958ector\u0100;B\u0965\u0966\u61BCar;\u6952ight\xE1\u039Cs\u0300EFGLST\u097E\u098B\u0995\u099D\u09A2\u09ADqualGreater;\u62DAullEqual;\u6266reater;\u6276ess;\u6AA1lantEqual;\u6A7Dilde;\u6272r;\uC000\u{1D50F}\u0100;e\u09BD\u09BE\u62D8ftarrow;\u61DAidot;\u413F\u0180npw\u09D4\u0A16\u0A1Bg\u0200LRlr\u09DE\u09F7\u0A02\u0A10eft\u0100AR\u09E6\u09ECrrow;\u67F5ightArrow;\u67F7ightArrow;\u67F6eft\u0100ar\u03B3\u0A0Aight\xE1\u03BFight\xE1\u03CAf;\uC000\u{1D543}er\u0100LR\u0A22\u0A2CeftArrow;\u6199ightArrow;\u6198\u0180cht\u0A3E\u0A40\u0A42\xF2\u084C;\u61B0rok;\u4141;\u626A\u0400acefiosu\u0A5A\u0A5D\u0A60\u0A77\u0A7C\u0A85\u0A8B\u0A8Ep;\u6905y;\u441C\u0100dl\u0A65\u0A6FiumSpace;\u605Flintrf;\u6133r;\uC000\u{1D510}nusPlus;\u6213pf;\uC000\u{1D544}c\xF2\u0A76;\u439C\u0480Jacefostu\u0AA3\u0AA7\u0AAD\u0AC0\u0B14\u0B19\u0D91\u0D97\u0D9Ecy;\u440Acute;\u4143\u0180aey\u0AB4\u0AB9\u0ABEron;\u4147dil;\u4145;\u441D\u0180gsw\u0AC7\u0AF0\u0B0Eative\u0180MTV\u0AD3\u0ADF\u0AE8ediumSpace;\u600Bhi\u0100cn\u0AE6\u0AD8\xEB\u0AD9eryThi\xEE\u0AD9ted\u0100GL\u0AF8\u0B06reaterGreate\xF2\u0673essLes\xF3\u0A48Line;\u400Ar;\uC000\u{1D511}\u0200Bnpt\u0B22\u0B28\u0B37\u0B3Areak;\u6060BreakingSpace;\u40A0f;\u6115\u0680;CDEGHLNPRSTV\u0B55\u0B56\u0B6A\u0B7C\u0BA1\u0BEB\u0C04\u0C5E\u0C84\u0CA6\u0CD8\u0D61\u0D85\u6AEC\u0100ou\u0B5B\u0B64ngruent;\u6262pCap;\u626DoubleVerticalBar;\u6226\u0180lqx\u0B83\u0B8A\u0B9Bement;\u6209ual\u0100;T\u0B92\u0B93\u6260ilde;\uC000\u2242\u0338ists;\u6204reater\u0380;EFGLST\u0BB6\u0BB7\u0BBD\u0BC9\u0BD3\u0BD8\u0BE5\u626Fqual;\u6271ullEqual;\uC000\u2267\u0338reater;\uC000\u226B\u0338ess;\u6279lantEqual;\uC000\u2A7E\u0338ilde;\u6275ump\u0144\u0BF2\u0BFDownHump;\uC000\u224E\u0338qual;\uC000\u224F\u0338e\u0100fs\u0C0A\u0C27tTriangle\u0180;BE\u0C1A\u0C1B\u0C21\u62EAar;\uC000\u29CF\u0338qual;\u62ECs\u0300;EGLST\u0C35\u0C36\u0C3C\u0C44\u0C4B\u0C58\u626Equal;\u6270reater;\u6278ess;\uC000\u226A\u0338lantEqual;\uC000\u2A7D\u0338ilde;\u6274ested\u0100GL\u0C68\u0C79reaterGreater;\uC000\u2AA2\u0338essLess;\uC000\u2AA1\u0338recedes\u0180;ES\u0C92\u0C93\u0C9B\u6280qual;\uC000\u2AAF\u0338lantEqual;\u62E0\u0100ei\u0CAB\u0CB9verseElement;\u620CghtTriangle\u0180;BE\u0CCB\u0CCC\u0CD2\u62EBar;\uC000\u29D0\u0338qual;\u62ED\u0100qu\u0CDD\u0D0CuareSu\u0100bp\u0CE8\u0CF9set\u0100;E\u0CF0\u0CF3\uC000\u228F\u0338qual;\u62E2erset\u0100;E\u0D03\u0D06\uC000\u2290\u0338qual;\u62E3\u0180bcp\u0D13\u0D24\u0D4Eset\u0100;E\u0D1B\u0D1E\uC000\u2282\u20D2qual;\u6288ceeds\u0200;EST\u0D32\u0D33\u0D3B\u0D46\u6281qual;\uC000\u2AB0\u0338lantEqual;\u62E1ilde;\uC000\u227F\u0338erset\u0100;E\u0D58\u0D5B\uC000\u2283\u20D2qual;\u6289ilde\u0200;EFT\u0D6E\u0D6F\u0D75\u0D7F\u6241qual;\u6244ullEqual;\u6247ilde;\u6249erticalBar;\u6224cr;\uC000\u{1D4A9}ilde\u803B\xD1\u40D1;\u439D\u0700Eacdfgmoprstuv\u0DBD\u0DC2\u0DC9\u0DD5\u0DDB\u0DE0\u0DE7\u0DFC\u0E02\u0E20\u0E22\u0E32\u0E3F\u0E44lig;\u4152cute\u803B\xD3\u40D3\u0100iy\u0DCE\u0DD3rc\u803B\xD4\u40D4;\u441Eblac;\u4150r;\uC000\u{1D512}rave\u803B\xD2\u40D2\u0180aei\u0DEE\u0DF2\u0DF6cr;\u414Cga;\u43A9cron;\u439Fpf;\uC000\u{1D546}enCurly\u0100DQ\u0E0E\u0E1AoubleQuote;\u601Cuote;\u6018;\u6A54\u0100cl\u0E27\u0E2Cr;\uC000\u{1D4AA}ash\u803B\xD8\u40D8i\u016C\u0E37\u0E3Cde\u803B\xD5\u40D5es;\u6A37ml\u803B\xD6\u40D6er\u0100BP\u0E4B\u0E60\u0100ar\u0E50\u0E53r;\u603Eac\u0100ek\u0E5A\u0E5C;\u63DEet;\u63B4arenthesis;\u63DC\u0480acfhilors\u0E7F\u0E87\u0E8A\u0E8F\u0E92\u0E94\u0E9D\u0EB0\u0EFCrtialD;\u6202y;\u441Fr;\uC000\u{1D513}i;\u43A6;\u43A0usMinus;\u40B1\u0100ip\u0EA2\u0EADncareplan\xE5\u069Df;\u6119\u0200;eio\u0EB9\u0EBA\u0EE0\u0EE4\u6ABBcedes\u0200;EST\u0EC8\u0EC9\u0ECF\u0EDA\u627Aqual;\u6AAFlantEqual;\u627Cilde;\u627Eme;\u6033\u0100dp\u0EE9\u0EEEuct;\u620Fortion\u0100;a\u0225\u0EF9l;\u621D\u0100ci\u0F01\u0F06r;\uC000\u{1D4AB};\u43A8\u0200Ufos\u0F11\u0F16\u0F1B\u0F1FOT\u803B"\u4022r;\uC000\u{1D514}pf;\u611Acr;\uC000\u{1D4AC}\u0600BEacefhiorsu\u0F3E\u0F43\u0F47\u0F60\u0F73\u0FA7\u0FAA\u0FAD\u1096\u10A9\u10B4\u10BEarr;\u6910G\u803B\xAE\u40AE\u0180cnr\u0F4E\u0F53\u0F56ute;\u4154g;\u67EBr\u0100;t\u0F5C\u0F5D\u61A0l;\u6916\u0180aey\u0F67\u0F6C\u0F71ron;\u4158dil;\u4156;\u4420\u0100;v\u0F78\u0F79\u611Cerse\u0100EU\u0F82\u0F99\u0100lq\u0F87\u0F8Eement;\u620Builibrium;\u61CBpEquilibrium;\u696Fr\xBB\u0F79o;\u43A1ght\u0400ACDFTUVa\u0FC1\u0FEB\u0FF3\u1022\u1028\u105B\u1087\u03D8\u0100nr\u0FC6\u0FD2gleBracket;\u67E9row\u0180;BL\u0FDC\u0FDD\u0FE1\u6192ar;\u61E5eftArrow;\u61C4eiling;\u6309o\u01F5\u0FF9\0\u1005bleBracket;\u67E7n\u01D4\u100A\0\u1014eeVector;\u695Dector\u0100;B\u101D\u101E\u61C2ar;\u6955loor;\u630B\u0100er\u102D\u1043e\u0180;AV\u1035\u1036\u103C\u62A2rrow;\u61A6ector;\u695Biangle\u0180;BE\u1050\u1051\u1055\u62B3ar;\u69D0qual;\u62B5p\u0180DTV\u1063\u106E\u1078ownVector;\u694FeeVector;\u695Cector\u0100;B\u1082\u1083\u61BEar;\u6954ector\u0100;B\u1091\u1092\u61C0ar;\u6953\u0100pu\u109B\u109Ef;\u611DndImplies;\u6970ightarrow;\u61DB\u0100ch\u10B9\u10BCr;\u611B;\u61B1leDelayed;\u69F4\u0680HOacfhimoqstu\u10E4\u10F1\u10F7\u10FD\u1119\u111E\u1151\u1156\u1161\u1167\u11B5\u11BB\u11BF\u0100Cc\u10E9\u10EEHcy;\u4429y;\u4428FTcy;\u442Ccute;\u415A\u0280;aeiy\u1108\u1109\u110E\u1113\u1117\u6ABCron;\u4160dil;\u415Erc;\u415C;\u4421r;\uC000\u{1D516}ort\u0200DLRU\u112A\u1134\u113E\u1149ownArrow\xBB\u041EeftArrow\xBB\u089AightArrow\xBB\u0FDDpArrow;\u6191gma;\u43A3allCircle;\u6218pf;\uC000\u{1D54A}\u0272\u116D\0\0\u1170t;\u621Aare\u0200;ISU\u117B\u117C\u1189\u11AF\u65A1ntersection;\u6293u\u0100bp\u118F\u119Eset\u0100;E\u1197\u1198\u628Fqual;\u6291erset\u0100;E\u11A8\u11A9\u6290qual;\u6292nion;\u6294cr;\uC000\u{1D4AE}ar;\u62C6\u0200bcmp\u11C8\u11DB\u1209\u120B\u0100;s\u11CD\u11CE\u62D0et\u0100;E\u11CD\u11D5qual;\u6286\u0100ch\u11E0\u1205eeds\u0200;EST\u11ED\u11EE\u11F4\u11FF\u627Bqual;\u6AB0lantEqual;\u627Dilde;\u627FTh\xE1\u0F8C;\u6211\u0180;es\u1212\u1213\u1223\u62D1rset\u0100;E\u121C\u121D\u6283qual;\u6287et\xBB\u1213\u0580HRSacfhiors\u123E\u1244\u1249\u1255\u125E\u1271\u1276\u129F\u12C2\u12C8\u12D1ORN\u803B\xDE\u40DEADE;\u6122\u0100Hc\u124E\u1252cy;\u440By;\u4426\u0100bu\u125A\u125C;\u4009;\u43A4\u0180aey\u1265\u126A\u126Fron;\u4164dil;\u4162;\u4422r;\uC000\u{1D517}\u0100ei\u127B\u1289\u01F2\u1280\0\u1287efore;\u6234a;\u4398\u0100cn\u128E\u1298kSpace;\uC000\u205F\u200ASpace;\u6009lde\u0200;EFT\u12AB\u12AC\u12B2\u12BC\u623Cqual;\u6243ullEqual;\u6245ilde;\u6248pf;\uC000\u{1D54B}ipleDot;\u60DB\u0100ct\u12D6\u12DBr;\uC000\u{1D4AF}rok;\u4166\u0AE1\u12F7\u130E\u131A\u1326\0\u132C\u1331\0\0\0\0\0\u1338\u133D\u1377\u1385\0\u13FF\u1404\u140A\u1410\u0100cr\u12FB\u1301ute\u803B\xDA\u40DAr\u0100;o\u1307\u1308\u619Fcir;\u6949r\u01E3\u1313\0\u1316y;\u440Eve;\u416C\u0100iy\u131E\u1323rc\u803B\xDB\u40DB;\u4423blac;\u4170r;\uC000\u{1D518}rave\u803B\xD9\u40D9acr;\u416A\u0100di\u1341\u1369er\u0100BP\u1348\u135D\u0100ar\u134D\u1350r;\u405Fac\u0100ek\u1357\u1359;\u63DFet;\u63B5arenthesis;\u63DDon\u0100;P\u1370\u1371\u62C3lus;\u628E\u0100gp\u137B\u137Fon;\u4172f;\uC000\u{1D54C}\u0400ADETadps\u1395\u13AE\u13B8\u13C4\u03E8\u13D2\u13D7\u13F3rrow\u0180;BD\u1150\u13A0\u13A4ar;\u6912ownArrow;\u61C5ownArrow;\u6195quilibrium;\u696Eee\u0100;A\u13CB\u13CC\u62A5rrow;\u61A5own\xE1\u03F3er\u0100LR\u13DE\u13E8eftArrow;\u6196ightArrow;\u6197i\u0100;l\u13F9\u13FA\u43D2on;\u43A5ing;\u416Ecr;\uC000\u{1D4B0}ilde;\u4168ml\u803B\xDC\u40DC\u0480Dbcdefosv\u1427\u142C\u1430\u1433\u143E\u1485\u148A\u1490\u1496ash;\u62ABar;\u6AEBy;\u4412ash\u0100;l\u143B\u143C\u62A9;\u6AE6\u0100er\u1443\u1445;\u62C1\u0180bty\u144C\u1450\u147Aar;\u6016\u0100;i\u144F\u1455cal\u0200BLST\u1461\u1465\u146A\u1474ar;\u6223ine;\u407Ceparator;\u6758ilde;\u6240ThinSpace;\u600Ar;\uC000\u{1D519}pf;\uC000\u{1D54D}cr;\uC000\u{1D4B1}dash;\u62AA\u0280cefos\u14A7\u14AC\u14B1\u14B6\u14BCirc;\u4174dge;\u62C0r;\uC000\u{1D51A}pf;\uC000\u{1D54E}cr;\uC000\u{1D4B2}\u0200fios\u14CB\u14D0\u14D2\u14D8r;\uC000\u{1D51B};\u439Epf;\uC000\u{1D54F}cr;\uC000\u{1D4B3}\u0480AIUacfosu\u14F1\u14F5\u14F9\u14FD\u1504\u150F\u1514\u151A\u1520cy;\u442Fcy;\u4407cy;\u442Ecute\u803B\xDD\u40DD\u0100iy\u1509\u150Drc;\u4176;\u442Br;\uC000\u{1D51C}pf;\uC000\u{1D550}cr;\uC000\u{1D4B4}ml;\u4178\u0400Hacdefos\u1535\u1539\u153F\u154B\u154F\u155D\u1560\u1564cy;\u4416cute;\u4179\u0100ay\u1544\u1549ron;\u417D;\u4417ot;\u417B\u01F2\u1554\0\u155BoWidt\xE8\u0AD9a;\u4396r;\u6128pf;\u6124cr;\uC000\u{1D4B5}\u0BE1\u1583\u158A\u1590\0\u15B0\u15B6\u15BF\0\0\0\0\u15C6\u15DB\u15EB\u165F\u166D\0\u1695\u169B\u16B2\u16B9\0\u16BEcute\u803B\xE1\u40E1reve;\u4103\u0300;Ediuy\u159C\u159D\u15A1\u15A3\u15A8\u15AD\u623E;\uC000\u223E\u0333;\u623Frc\u803B\xE2\u40E2te\u80BB\xB4\u0306;\u4430lig\u803B\xE6\u40E6\u0100;r\xB2\u15BA;\uC000\u{1D51E}rave\u803B\xE0\u40E0\u0100ep\u15CA\u15D6\u0100fp\u15CF\u15D4sym;\u6135\xE8\u15D3ha;\u43B1\u0100ap\u15DFc\u0100cl\u15E4\u15E7r;\u4101g;\u6A3F\u0264\u15F0\0\0\u160A\u0280;adsv\u15FA\u15FB\u15FF\u1601\u1607\u6227nd;\u6A55;\u6A5Clope;\u6A58;\u6A5A\u0380;elmrsz\u1618\u1619\u161B\u161E\u163F\u164F\u1659\u6220;\u69A4e\xBB\u1619sd\u0100;a\u1625\u1626\u6221\u0461\u1630\u1632\u1634\u1636\u1638\u163A\u163C\u163E;\u69A8;\u69A9;\u69AA;\u69AB;\u69AC;\u69AD;\u69AE;\u69AFt\u0100;v\u1645\u1646\u621Fb\u0100;d\u164C\u164D\u62BE;\u699D\u0100pt\u1654\u1657h;\u6222\xBB\xB9arr;\u637C\u0100gp\u1663\u1667on;\u4105f;\uC000\u{1D552}\u0380;Eaeiop\u12C1\u167B\u167D\u1682\u1684\u1687\u168A;\u6A70cir;\u6A6F;\u624Ad;\u624Bs;\u4027rox\u0100;e\u12C1\u1692\xF1\u1683ing\u803B\xE5\u40E5\u0180cty\u16A1\u16A6\u16A8r;\uC000\u{1D4B6};\u402Amp\u0100;e\u12C1\u16AF\xF1\u0288ilde\u803B\xE3\u40E3ml\u803B\xE4\u40E4\u0100ci\u16C2\u16C8onin\xF4\u0272nt;\u6A11\u0800Nabcdefiklnoprsu\u16ED\u16F1\u1730\u173C\u1743\u1748\u1778\u177D\u17E0\u17E6\u1839\u1850\u170D\u193D\u1948\u1970ot;\u6AED\u0100cr\u16F6\u171Ek\u0200ceps\u1700\u1705\u170D\u1713ong;\u624Cpsilon;\u43F6rime;\u6035im\u0100;e\u171A\u171B\u623Dq;\u62CD\u0176\u1722\u1726ee;\u62BDed\u0100;g\u172C\u172D\u6305e\xBB\u172Drk\u0100;t\u135C\u1737brk;\u63B6\u0100oy\u1701\u1741;\u4431quo;\u601E\u0280cmprt\u1753\u175B\u1761\u1764\u1768aus\u0100;e\u010A\u0109ptyv;\u69B0s\xE9\u170Cno\xF5\u0113\u0180ahw\u176F\u1771\u1773;\u43B2;\u6136een;\u626Cr;\uC000\u{1D51F}g\u0380costuvw\u178D\u179D\u17B3\u17C1\u17D5\u17DB\u17DE\u0180aiu\u1794\u1796\u179A\xF0\u0760rc;\u65EFp\xBB\u1371\u0180dpt\u17A4\u17A8\u17ADot;\u6A00lus;\u6A01imes;\u6A02\u0271\u17B9\0\0\u17BEcup;\u6A06ar;\u6605riangle\u0100du\u17CD\u17D2own;\u65BDp;\u65B3plus;\u6A04e\xE5\u1444\xE5\u14ADarow;\u690D\u0180ako\u17ED\u1826\u1835\u0100cn\u17F2\u1823k\u0180lst\u17FA\u05AB\u1802ozenge;\u69EBriangle\u0200;dlr\u1812\u1813\u1818\u181D\u65B4own;\u65BEeft;\u65C2ight;\u65B8k;\u6423\u01B1\u182B\0\u1833\u01B2\u182F\0\u1831;\u6592;\u65914;\u6593ck;\u6588\u0100eo\u183E\u184D\u0100;q\u1843\u1846\uC000=\u20E5uiv;\uC000\u2261\u20E5t;\u6310\u0200ptwx\u1859\u185E\u1867\u186Cf;\uC000\u{1D553}\u0100;t\u13CB\u1863om\xBB\u13CCtie;\u62C8\u0600DHUVbdhmptuv\u1885\u1896\u18AA\u18BB\u18D7\u18DB\u18EC\u18FF\u1905\u190A\u1910\u1921\u0200LRlr\u188E\u1890\u1892\u1894;\u6557;\u6554;\u6556;\u6553\u0280;DUdu\u18A1\u18A2\u18A4\u18A6\u18A8\u6550;\u6566;\u6569;\u6564;\u6567\u0200LRlr\u18B3\u18B5\u18B7\u18B9;\u655D;\u655A;\u655C;\u6559\u0380;HLRhlr\u18CA\u18CB\u18CD\u18CF\u18D1\u18D3\u18D5\u6551;\u656C;\u6563;\u6560;\u656B;\u6562;\u655Fox;\u69C9\u0200LRlr\u18E4\u18E6\u18E8\u18EA;\u6555;\u6552;\u6510;\u650C\u0280;DUdu\u06BD\u18F7\u18F9\u18FB\u18FD;\u6565;\u6568;\u652C;\u6534inus;\u629Flus;\u629Eimes;\u62A0\u0200LRlr\u1919\u191B\u191D\u191F;\u655B;\u6558;\u6518;\u6514\u0380;HLRhlr\u1930\u1931\u1933\u1935\u1937\u1939\u193B\u6502;\u656A;\u6561;\u655E;\u653C;\u6524;\u651C\u0100ev\u0123\u1942bar\u803B\xA6\u40A6\u0200ceio\u1951\u1956\u195A\u1960r;\uC000\u{1D4B7}mi;\u604Fm\u0100;e\u171A\u171Cl\u0180;bh\u1968\u1969\u196B\u405C;\u69C5sub;\u67C8\u016C\u1974\u197El\u0100;e\u1979\u197A\u6022t\xBB\u197Ap\u0180;Ee\u012F\u1985\u1987;\u6AAE\u0100;q\u06DC\u06DB\u0CE1\u19A7\0\u19E8\u1A11\u1A15\u1A32\0\u1A37\u1A50\0\0\u1AB4\0\0\u1AC1\0\0\u1B21\u1B2E\u1B4D\u1B52\0\u1BFD\0\u1C0C\u0180cpr\u19AD\u19B2\u19DDute;\u4107\u0300;abcds\u19BF\u19C0\u19C4\u19CA\u19D5\u19D9\u6229nd;\u6A44rcup;\u6A49\u0100au\u19CF\u19D2p;\u6A4Bp;\u6A47ot;\u6A40;\uC000\u2229\uFE00\u0100eo\u19E2\u19E5t;\u6041\xEE\u0693\u0200aeiu\u19F0\u19FB\u1A01\u1A05\u01F0\u19F5\0\u19F8s;\u6A4Don;\u410Ddil\u803B\xE7\u40E7rc;\u4109ps\u0100;s\u1A0C\u1A0D\u6A4Cm;\u6A50ot;\u410B\u0180dmn\u1A1B\u1A20\u1A26il\u80BB\xB8\u01ADptyv;\u69B2t\u8100\xA2;e\u1A2D\u1A2E\u40A2r\xE4\u01B2r;\uC000\u{1D520}\u0180cei\u1A3D\u1A40\u1A4Dy;\u4447ck\u0100;m\u1A47\u1A48\u6713ark\xBB\u1A48;\u43C7r\u0380;Ecefms\u1A5F\u1A60\u1A62\u1A6B\u1AA4\u1AAA\u1AAE\u65CB;\u69C3\u0180;el\u1A69\u1A6A\u1A6D\u42C6q;\u6257e\u0261\u1A74\0\0\u1A88rrow\u0100lr\u1A7C\u1A81eft;\u61BAight;\u61BB\u0280RSacd\u1A92\u1A94\u1A96\u1A9A\u1A9F\xBB\u0F47;\u64C8st;\u629Birc;\u629Aash;\u629Dnint;\u6A10id;\u6AEFcir;\u69C2ubs\u0100;u\u1ABB\u1ABC\u6663it\xBB\u1ABC\u02EC\u1AC7\u1AD4\u1AFA\0\u1B0Aon\u0100;e\u1ACD\u1ACE\u403A\u0100;q\xC7\xC6\u026D\u1AD9\0\0\u1AE2a\u0100;t\u1ADE\u1ADF\u402C;\u4040\u0180;fl\u1AE8\u1AE9\u1AEB\u6201\xEE\u1160e\u0100mx\u1AF1\u1AF6ent\xBB\u1AE9e\xF3\u024D\u01E7\u1AFE\0\u1B07\u0100;d\u12BB\u1B02ot;\u6A6Dn\xF4\u0246\u0180fry\u1B10\u1B14\u1B17;\uC000\u{1D554}o\xE4\u0254\u8100\xA9;s\u0155\u1B1Dr;\u6117\u0100ao\u1B25\u1B29rr;\u61B5ss;\u6717\u0100cu\u1B32\u1B37r;\uC000\u{1D4B8}\u0100bp\u1B3C\u1B44\u0100;e\u1B41\u1B42\u6ACF;\u6AD1\u0100;e\u1B49\u1B4A\u6AD0;\u6AD2dot;\u62EF\u0380delprvw\u1B60\u1B6C\u1B77\u1B82\u1BAC\u1BD4\u1BF9arr\u0100lr\u1B68\u1B6A;\u6938;\u6935\u0270\u1B72\0\0\u1B75r;\u62DEc;\u62DFarr\u0100;p\u1B7F\u1B80\u61B6;\u693D\u0300;bcdos\u1B8F\u1B90\u1B96\u1BA1\u1BA5\u1BA8\u622Arcap;\u6A48\u0100au\u1B9B\u1B9Ep;\u6A46p;\u6A4Aot;\u628Dr;\u6A45;\uC000\u222A\uFE00\u0200alrv\u1BB5\u1BBF\u1BDE\u1BE3rr\u0100;m\u1BBC\u1BBD\u61B7;\u693Cy\u0180evw\u1BC7\u1BD4\u1BD8q\u0270\u1BCE\0\0\u1BD2re\xE3\u1B73u\xE3\u1B75ee;\u62CEedge;\u62CFen\u803B\xA4\u40A4earrow\u0100lr\u1BEE\u1BF3eft\xBB\u1B80ight\xBB\u1BBDe\xE4\u1BDD\u0100ci\u1C01\u1C07onin\xF4\u01F7nt;\u6231lcty;\u632D\u0980AHabcdefhijlorstuwz\u1C38\u1C3B\u1C3F\u1C5D\u1C69\u1C75\u1C8A\u1C9E\u1CAC\u1CB7\u1CFB\u1CFF\u1D0D\u1D7B\u1D91\u1DAB\u1DBB\u1DC6\u1DCDr\xF2\u0381ar;\u6965\u0200glrs\u1C48\u1C4D\u1C52\u1C54ger;\u6020eth;\u6138\xF2\u1133h\u0100;v\u1C5A\u1C5B\u6010\xBB\u090A\u016B\u1C61\u1C67arow;\u690Fa\xE3\u0315\u0100ay\u1C6E\u1C73ron;\u410F;\u4434\u0180;ao\u0332\u1C7C\u1C84\u0100gr\u02BF\u1C81r;\u61CAtseq;\u6A77\u0180glm\u1C91\u1C94\u1C98\u803B\xB0\u40B0ta;\u43B4ptyv;\u69B1\u0100ir\u1CA3\u1CA8sht;\u697F;\uC000\u{1D521}ar\u0100lr\u1CB3\u1CB5\xBB\u08DC\xBB\u101E\u0280aegsv\u1CC2\u0378\u1CD6\u1CDC\u1CE0m\u0180;os\u0326\u1CCA\u1CD4nd\u0100;s\u0326\u1CD1uit;\u6666amma;\u43DDin;\u62F2\u0180;io\u1CE7\u1CE8\u1CF8\u40F7de\u8100\xF7;o\u1CE7\u1CF0ntimes;\u62C7n\xF8\u1CF7cy;\u4452c\u026F\u1D06\0\0\u1D0Arn;\u631Eop;\u630D\u0280lptuw\u1D18\u1D1D\u1D22\u1D49\u1D55lar;\u4024f;\uC000\u{1D555}\u0280;emps\u030B\u1D2D\u1D37\u1D3D\u1D42q\u0100;d\u0352\u1D33ot;\u6251inus;\u6238lus;\u6214quare;\u62A1blebarwedg\xE5\xFAn\u0180adh\u112E\u1D5D\u1D67ownarrow\xF3\u1C83arpoon\u0100lr\u1D72\u1D76ef\xF4\u1CB4igh\xF4\u1CB6\u0162\u1D7F\u1D85karo\xF7\u0F42\u026F\u1D8A\0\0\u1D8Ern;\u631Fop;\u630C\u0180cot\u1D98\u1DA3\u1DA6\u0100ry\u1D9D\u1DA1;\uC000\u{1D4B9};\u4455l;\u69F6rok;\u4111\u0100dr\u1DB0\u1DB4ot;\u62F1i\u0100;f\u1DBA\u1816\u65BF\u0100ah\u1DC0\u1DC3r\xF2\u0429a\xF2\u0FA6angle;\u69A6\u0100ci\u1DD2\u1DD5y;\u445Fgrarr;\u67FF\u0900Dacdefglmnopqrstux\u1E01\u1E09\u1E19\u1E38\u0578\u1E3C\u1E49\u1E61\u1E7E\u1EA5\u1EAF\u1EBD\u1EE1\u1F2A\u1F37\u1F44\u1F4E\u1F5A\u0100Do\u1E06\u1D34o\xF4\u1C89\u0100cs\u1E0E\u1E14ute\u803B\xE9\u40E9ter;\u6A6E\u0200aioy\u1E22\u1E27\u1E31\u1E36ron;\u411Br\u0100;c\u1E2D\u1E2E\u6256\u803B\xEA\u40EAlon;\u6255;\u444Dot;\u4117\u0100Dr\u1E41\u1E45ot;\u6252;\uC000\u{1D522}\u0180;rs\u1E50\u1E51\u1E57\u6A9Aave\u803B\xE8\u40E8\u0100;d\u1E5C\u1E5D\u6A96ot;\u6A98\u0200;ils\u1E6A\u1E6B\u1E72\u1E74\u6A99nters;\u63E7;\u6113\u0100;d\u1E79\u1E7A\u6A95ot;\u6A97\u0180aps\u1E85\u1E89\u1E97cr;\u4113ty\u0180;sv\u1E92\u1E93\u1E95\u6205et\xBB\u1E93p\u01001;\u1E9D\u1EA4\u0133\u1EA1\u1EA3;\u6004;\u6005\u6003\u0100gs\u1EAA\u1EAC;\u414Bp;\u6002\u0100gp\u1EB4\u1EB8on;\u4119f;\uC000\u{1D556}\u0180als\u1EC4\u1ECE\u1ED2r\u0100;s\u1ECA\u1ECB\u62D5l;\u69E3us;\u6A71i\u0180;lv\u1EDA\u1EDB\u1EDF\u43B5on\xBB\u1EDB;\u43F5\u0200csuv\u1EEA\u1EF3\u1F0B\u1F23\u0100io\u1EEF\u1E31rc\xBB\u1E2E\u0269\u1EF9\0\0\u1EFB\xED\u0548ant\u0100gl\u1F02\u1F06tr\xBB\u1E5Dess\xBB\u1E7A\u0180aei\u1F12\u1F16\u1F1Als;\u403Dst;\u625Fv\u0100;D\u0235\u1F20D;\u6A78parsl;\u69E5\u0100Da\u1F2F\u1F33ot;\u6253rr;\u6971\u0180cdi\u1F3E\u1F41\u1EF8r;\u612Fo\xF4\u0352\u0100ah\u1F49\u1F4B;\u43B7\u803B\xF0\u40F0\u0100mr\u1F53\u1F57l\u803B\xEB\u40EBo;\u60AC\u0180cip\u1F61\u1F64\u1F67l;\u4021s\xF4\u056E\u0100eo\u1F6C\u1F74ctatio\xEE\u0559nential\xE5\u0579\u09E1\u1F92\0\u1F9E\0\u1FA1\u1FA7\0\0\u1FC6\u1FCC\0\u1FD3\0\u1FE6\u1FEA\u2000\0\u2008\u205Allingdotse\xF1\u1E44y;\u4444male;\u6640\u0180ilr\u1FAD\u1FB3\u1FC1lig;\u8000\uFB03\u0269\u1FB9\0\0\u1FBDg;\u8000\uFB00ig;\u8000\uFB04;\uC000\u{1D523}lig;\u8000\uFB01lig;\uC000fj\u0180alt\u1FD9\u1FDC\u1FE1t;\u666Dig;\u8000\uFB02ns;\u65B1of;\u4192\u01F0\u1FEE\0\u1FF3f;\uC000\u{1D557}\u0100ak\u05BF\u1FF7\u0100;v\u1FFC\u1FFD\u62D4;\u6AD9artint;\u6A0D\u0100ao\u200C\u2055\u0100cs\u2011\u2052\u03B1\u201A\u2030\u2038\u2045\u2048\0\u2050\u03B2\u2022\u2025\u2027\u202A\u202C\0\u202E\u803B\xBD\u40BD;\u6153\u803B\xBC\u40BC;\u6155;\u6159;\u615B\u01B3\u2034\0\u2036;\u6154;\u6156\u02B4\u203E\u2041\0\0\u2043\u803B\xBE\u40BE;\u6157;\u615C5;\u6158\u01B6\u204C\0\u204E;\u615A;\u615D8;\u615El;\u6044wn;\u6322cr;\uC000\u{1D4BB}\u0880Eabcdefgijlnorstv\u2082\u2089\u209F\u20A5\u20B0\u20B4\u20F0\u20F5\u20FA\u20FF\u2103\u2112\u2138\u0317\u213E\u2152\u219E\u0100;l\u064D\u2087;\u6A8C\u0180cmp\u2090\u2095\u209Dute;\u41F5ma\u0100;d\u209C\u1CDA\u43B3;\u6A86reve;\u411F\u0100iy\u20AA\u20AErc;\u411D;\u4433ot;\u4121\u0200;lqs\u063E\u0642\u20BD\u20C9\u0180;qs\u063E\u064C\u20C4lan\xF4\u0665\u0200;cdl\u0665\u20D2\u20D5\u20E5c;\u6AA9ot\u0100;o\u20DC\u20DD\u6A80\u0100;l\u20E2\u20E3\u6A82;\u6A84\u0100;e\u20EA\u20ED\uC000\u22DB\uFE00s;\u6A94r;\uC000\u{1D524}\u0100;g\u0673\u061Bmel;\u6137cy;\u4453\u0200;Eaj\u065A\u210C\u210E\u2110;\u6A92;\u6AA5;\u6AA4\u0200Eaes\u211B\u211D\u2129\u2134;\u6269p\u0100;p\u2123\u2124\u6A8Arox\xBB\u2124\u0100;q\u212E\u212F\u6A88\u0100;q\u212E\u211Bim;\u62E7pf;\uC000\u{1D558}\u0100ci\u2143\u2146r;\u610Am\u0180;el\u066B\u214E\u2150;\u6A8E;\u6A90\u8300>;cdlqr\u05EE\u2160\u216A\u216E\u2173\u2179\u0100ci\u2165\u2167;\u6AA7r;\u6A7Aot;\u62D7Par;\u6995uest;\u6A7C\u0280adels\u2184\u216A\u2190\u0656\u219B\u01F0\u2189\0\u218Epro\xF8\u209Er;\u6978q\u0100lq\u063F\u2196les\xF3\u2088i\xED\u066B\u0100en\u21A3\u21ADrtneqq;\uC000\u2269\uFE00\xC5\u21AA\u0500Aabcefkosy\u21C4\u21C7\u21F1\u21F5\u21FA\u2218\u221D\u222F\u2268\u227Dr\xF2\u03A0\u0200ilmr\u21D0\u21D4\u21D7\u21DBrs\xF0\u1484f\xBB\u2024il\xF4\u06A9\u0100dr\u21E0\u21E4cy;\u444A\u0180;cw\u08F4\u21EB\u21EFir;\u6948;\u61ADar;\u610Firc;\u4125\u0180alr\u2201\u220E\u2213rts\u0100;u\u2209\u220A\u6665it\xBB\u220Alip;\u6026con;\u62B9r;\uC000\u{1D525}s\u0100ew\u2223\u2229arow;\u6925arow;\u6926\u0280amopr\u223A\u223E\u2243\u225E\u2263rr;\u61FFtht;\u623Bk\u0100lr\u2249\u2253eftarrow;\u61A9ightarrow;\u61AAf;\uC000\u{1D559}bar;\u6015\u0180clt\u226F\u2274\u2278r;\uC000\u{1D4BD}as\xE8\u21F4rok;\u4127\u0100bp\u2282\u2287ull;\u6043hen\xBB\u1C5B\u0AE1\u22A3\0\u22AA\0\u22B8\u22C5\u22CE\0\u22D5\u22F3\0\0\u22F8\u2322\u2367\u2362\u237F\0\u2386\u23AA\u23B4cute\u803B\xED\u40ED\u0180;iy\u0771\u22B0\u22B5rc\u803B\xEE\u40EE;\u4438\u0100cx\u22BC\u22BFy;\u4435cl\u803B\xA1\u40A1\u0100fr\u039F\u22C9;\uC000\u{1D526}rave\u803B\xEC\u40EC\u0200;ino\u073E\u22DD\u22E9\u22EE\u0100in\u22E2\u22E6nt;\u6A0Ct;\u622Dfin;\u69DCta;\u6129lig;\u4133\u0180aop\u22FE\u231A\u231D\u0180cgt\u2305\u2308\u2317r;\u412B\u0180elp\u071F\u230F\u2313in\xE5\u078Ear\xF4\u0720h;\u4131f;\u62B7ed;\u41B5\u0280;cfot\u04F4\u232C\u2331\u233D\u2341are;\u6105in\u0100;t\u2338\u2339\u621Eie;\u69DDdo\xF4\u2319\u0280;celp\u0757\u234C\u2350\u235B\u2361al;\u62BA\u0100gr\u2355\u2359er\xF3\u1563\xE3\u234Darhk;\u6A17rod;\u6A3C\u0200cgpt\u236F\u2372\u2376\u237By;\u4451on;\u412Ff;\uC000\u{1D55A}a;\u43B9uest\u803B\xBF\u40BF\u0100ci\u238A\u238Fr;\uC000\u{1D4BE}n\u0280;Edsv\u04F4\u239B\u239D\u23A1\u04F3;\u62F9ot;\u62F5\u0100;v\u23A6\u23A7\u62F4;\u62F3\u0100;i\u0777\u23AElde;\u4129\u01EB\u23B8\0\u23BCcy;\u4456l\u803B\xEF\u40EF\u0300cfmosu\u23CC\u23D7\u23DC\u23E1\u23E7\u23F5\u0100iy\u23D1\u23D5rc;\u4135;\u4439r;\uC000\u{1D527}ath;\u4237pf;\uC000\u{1D55B}\u01E3\u23EC\0\u23F1r;\uC000\u{1D4BF}rcy;\u4458kcy;\u4454\u0400acfghjos\u240B\u2416\u2422\u2427\u242D\u2431\u2435\u243Bppa\u0100;v\u2413\u2414\u43BA;\u43F0\u0100ey\u241B\u2420dil;\u4137;\u443Ar;\uC000\u{1D528}reen;\u4138cy;\u4445cy;\u445Cpf;\uC000\u{1D55C}cr;\uC000\u{1D4C0}\u0B80ABEHabcdefghjlmnoprstuv\u2470\u2481\u2486\u248D\u2491\u250E\u253D\u255A\u2580\u264E\u265E\u2665\u2679\u267D\u269A\u26B2\u26D8\u275D\u2768\u278B\u27C0\u2801\u2812\u0180art\u2477\u247A\u247Cr\xF2\u09C6\xF2\u0395ail;\u691Barr;\u690E\u0100;g\u0994\u248B;\u6A8Bar;\u6962\u0963\u24A5\0\u24AA\0\u24B1\0\0\0\0\0\u24B5\u24BA\0\u24C6\u24C8\u24CD\0\u24F9ute;\u413Amptyv;\u69B4ra\xEE\u084Cbda;\u43BBg\u0180;dl\u088E\u24C1\u24C3;\u6991\xE5\u088E;\u6A85uo\u803B\xAB\u40ABr\u0400;bfhlpst\u0899\u24DE\u24E6\u24E9\u24EB\u24EE\u24F1\u24F5\u0100;f\u089D\u24E3s;\u691Fs;\u691D\xEB\u2252p;\u61ABl;\u6939im;\u6973l;\u61A2\u0180;ae\u24FF\u2500\u2504\u6AABil;\u6919\u0100;s\u2509\u250A\u6AAD;\uC000\u2AAD\uFE00\u0180abr\u2515\u2519\u251Drr;\u690Crk;\u6772\u0100ak\u2522\u252Cc\u0100ek\u2528\u252A;\u407B;\u405B\u0100es\u2531\u2533;\u698Bl\u0100du\u2539\u253B;\u698F;\u698D\u0200aeuy\u2546\u254B\u2556\u2558ron;\u413E\u0100di\u2550\u2554il;\u413C\xEC\u08B0\xE2\u2529;\u443B\u0200cqrs\u2563\u2566\u256D\u257Da;\u6936uo\u0100;r\u0E19\u1746\u0100du\u2572\u2577har;\u6967shar;\u694Bh;\u61B2\u0280;fgqs\u258B\u258C\u0989\u25F3\u25FF\u6264t\u0280ahlrt\u2598\u25A4\u25B7\u25C2\u25E8rrow\u0100;t\u0899\u25A1a\xE9\u24F6arpoon\u0100du\u25AF\u25B4own\xBB\u045Ap\xBB\u0966eftarrows;\u61C7ight\u0180ahs\u25CD\u25D6\u25DErrow\u0100;s\u08F4\u08A7arpoon\xF3\u0F98quigarro\xF7\u21F0hreetimes;\u62CB\u0180;qs\u258B\u0993\u25FAlan\xF4\u09AC\u0280;cdgs\u09AC\u260A\u260D\u261D\u2628c;\u6AA8ot\u0100;o\u2614\u2615\u6A7F\u0100;r\u261A\u261B\u6A81;\u6A83\u0100;e\u2622\u2625\uC000\u22DA\uFE00s;\u6A93\u0280adegs\u2633\u2639\u263D\u2649\u264Bppro\xF8\u24C6ot;\u62D6q\u0100gq\u2643\u2645\xF4\u0989gt\xF2\u248C\xF4\u099Bi\xED\u09B2\u0180ilr\u2655\u08E1\u265Asht;\u697C;\uC000\u{1D529}\u0100;E\u099C\u2663;\u6A91\u0161\u2669\u2676r\u0100du\u25B2\u266E\u0100;l\u0965\u2673;\u696Alk;\u6584cy;\u4459\u0280;acht\u0A48\u2688\u268B\u2691\u2696r\xF2\u25C1orne\xF2\u1D08ard;\u696Bri;\u65FA\u0100io\u269F\u26A4dot;\u4140ust\u0100;a\u26AC\u26AD\u63B0che\xBB\u26AD\u0200Eaes\u26BB\u26BD\u26C9\u26D4;\u6268p\u0100;p\u26C3\u26C4\u6A89rox\xBB\u26C4\u0100;q\u26CE\u26CF\u6A87\u0100;q\u26CE\u26BBim;\u62E6\u0400abnoptwz\u26E9\u26F4\u26F7\u271A\u272F\u2741\u2747\u2750\u0100nr\u26EE\u26F1g;\u67ECr;\u61FDr\xEB\u08C1g\u0180lmr\u26FF\u270D\u2714eft\u0100ar\u09E6\u2707ight\xE1\u09F2apsto;\u67FCight\xE1\u09FDparrow\u0100lr\u2725\u2729ef\xF4\u24EDight;\u61AC\u0180afl\u2736\u2739\u273Dr;\u6985;\uC000\u{1D55D}us;\u6A2Dimes;\u6A34\u0161\u274B\u274Fst;\u6217\xE1\u134E\u0180;ef\u2757\u2758\u1800\u65CAnge\xBB\u2758ar\u0100;l\u2764\u2765\u4028t;\u6993\u0280achmt\u2773\u2776\u277C\u2785\u2787r\xF2\u08A8orne\xF2\u1D8Car\u0100;d\u0F98\u2783;\u696D;\u600Eri;\u62BF\u0300achiqt\u2798\u279D\u0A40\u27A2\u27AE\u27BBquo;\u6039r;\uC000\u{1D4C1}m\u0180;eg\u09B2\u27AA\u27AC;\u6A8D;\u6A8F\u0100bu\u252A\u27B3o\u0100;r\u0E1F\u27B9;\u601Arok;\u4142\u8400<;cdhilqr\u082B\u27D2\u2639\u27DC\u27E0\u27E5\u27EA\u27F0\u0100ci\u27D7\u27D9;\u6AA6r;\u6A79re\xE5\u25F2mes;\u62C9arr;\u6976uest;\u6A7B\u0100Pi\u27F5\u27F9ar;\u6996\u0180;ef\u2800\u092D\u181B\u65C3r\u0100du\u2807\u280Dshar;\u694Ahar;\u6966\u0100en\u2817\u2821rtneqq;\uC000\u2268\uFE00\xC5\u281E\u0700Dacdefhilnopsu\u2840\u2845\u2882\u288E\u2893\u28A0\u28A5\u28A8\u28DA\u28E2\u28E4\u0A83\u28F3\u2902Dot;\u623A\u0200clpr\u284E\u2852\u2863\u287Dr\u803B\xAF\u40AF\u0100et\u2857\u2859;\u6642\u0100;e\u285E\u285F\u6720se\xBB\u285F\u0100;s\u103B\u2868to\u0200;dlu\u103B\u2873\u2877\u287Bow\xEE\u048Cef\xF4\u090F\xF0\u13D1ker;\u65AE\u0100oy\u2887\u288Cmma;\u6A29;\u443Cash;\u6014asuredangle\xBB\u1626r;\uC000\u{1D52A}o;\u6127\u0180cdn\u28AF\u28B4\u28C9ro\u803B\xB5\u40B5\u0200;acd\u1464\u28BD\u28C0\u28C4s\xF4\u16A7ir;\u6AF0ot\u80BB\xB7\u01B5us\u0180;bd\u28D2\u1903\u28D3\u6212\u0100;u\u1D3C\u28D8;\u6A2A\u0163\u28DE\u28E1p;\u6ADB\xF2\u2212\xF0\u0A81\u0100dp\u28E9\u28EEels;\u62A7f;\uC000\u{1D55E}\u0100ct\u28F8\u28FDr;\uC000\u{1D4C2}pos\xBB\u159D\u0180;lm\u2909\u290A\u290D\u43BCtimap;\u62B8\u0C00GLRVabcdefghijlmoprstuvw\u2942\u2953\u297E\u2989\u2998\u29DA\u29E9\u2A15\u2A1A\u2A58\u2A5D\u2A83\u2A95\u2AA4\u2AA8\u2B04\u2B07\u2B44\u2B7F\u2BAE\u2C34\u2C67\u2C7C\u2CE9\u0100gt\u2947\u294B;\uC000\u22D9\u0338\u0100;v\u2950\u0BCF\uC000\u226B\u20D2\u0180elt\u295A\u2972\u2976ft\u0100ar\u2961\u2967rrow;\u61CDightarrow;\u61CE;\uC000\u22D8\u0338\u0100;v\u297B\u0C47\uC000\u226A\u20D2ightarrow;\u61CF\u0100Dd\u298E\u2993ash;\u62AFash;\u62AE\u0280bcnpt\u29A3\u29A7\u29AC\u29B1\u29CCla\xBB\u02DEute;\u4144g;\uC000\u2220\u20D2\u0280;Eiop\u0D84\u29BC\u29C0\u29C5\u29C8;\uC000\u2A70\u0338d;\uC000\u224B\u0338s;\u4149ro\xF8\u0D84ur\u0100;a\u29D3\u29D4\u666El\u0100;s\u29D3\u0B38\u01F3\u29DF\0\u29E3p\u80BB\xA0\u0B37mp\u0100;e\u0BF9\u0C00\u0280aeouy\u29F4\u29FE\u2A03\u2A10\u2A13\u01F0\u29F9\0\u29FB;\u6A43on;\u4148dil;\u4146ng\u0100;d\u0D7E\u2A0Aot;\uC000\u2A6D\u0338p;\u6A42;\u443Dash;\u6013\u0380;Aadqsx\u0B92\u2A29\u2A2D\u2A3B\u2A41\u2A45\u2A50rr;\u61D7r\u0100hr\u2A33\u2A36k;\u6924\u0100;o\u13F2\u13F0ot;\uC000\u2250\u0338ui\xF6\u0B63\u0100ei\u2A4A\u2A4Ear;\u6928\xED\u0B98ist\u0100;s\u0BA0\u0B9Fr;\uC000\u{1D52B}\u0200Eest\u0BC5\u2A66\u2A79\u2A7C\u0180;qs\u0BBC\u2A6D\u0BE1\u0180;qs\u0BBC\u0BC5\u2A74lan\xF4\u0BE2i\xED\u0BEA\u0100;r\u0BB6\u2A81\xBB\u0BB7\u0180Aap\u2A8A\u2A8D\u2A91r\xF2\u2971rr;\u61AEar;\u6AF2\u0180;sv\u0F8D\u2A9C\u0F8C\u0100;d\u2AA1\u2AA2\u62FC;\u62FAcy;\u445A\u0380AEadest\u2AB7\u2ABA\u2ABE\u2AC2\u2AC5\u2AF6\u2AF9r\xF2\u2966;\uC000\u2266\u0338rr;\u619Ar;\u6025\u0200;fqs\u0C3B\u2ACE\u2AE3\u2AEFt\u0100ar\u2AD4\u2AD9rro\xF7\u2AC1ightarro\xF7\u2A90\u0180;qs\u0C3B\u2ABA\u2AEAlan\xF4\u0C55\u0100;s\u0C55\u2AF4\xBB\u0C36i\xED\u0C5D\u0100;r\u0C35\u2AFEi\u0100;e\u0C1A\u0C25i\xE4\u0D90\u0100pt\u2B0C\u2B11f;\uC000\u{1D55F}\u8180\xAC;in\u2B19\u2B1A\u2B36\u40ACn\u0200;Edv\u0B89\u2B24\u2B28\u2B2E;\uC000\u22F9\u0338ot;\uC000\u22F5\u0338\u01E1\u0B89\u2B33\u2B35;\u62F7;\u62F6i\u0100;v\u0CB8\u2B3C\u01E1\u0CB8\u2B41\u2B43;\u62FE;\u62FD\u0180aor\u2B4B\u2B63\u2B69r\u0200;ast\u0B7B\u2B55\u2B5A\u2B5Flle\xEC\u0B7Bl;\uC000\u2AFD\u20E5;\uC000\u2202\u0338lint;\u6A14\u0180;ce\u0C92\u2B70\u2B73u\xE5\u0CA5\u0100;c\u0C98\u2B78\u0100;e\u0C92\u2B7D\xF1\u0C98\u0200Aait\u2B88\u2B8B\u2B9D\u2BA7r\xF2\u2988rr\u0180;cw\u2B94\u2B95\u2B99\u619B;\uC000\u2933\u0338;\uC000\u219D\u0338ghtarrow\xBB\u2B95ri\u0100;e\u0CCB\u0CD6\u0380chimpqu\u2BBD\u2BCD\u2BD9\u2B04\u0B78\u2BE4\u2BEF\u0200;cer\u0D32\u2BC6\u0D37\u2BC9u\xE5\u0D45;\uC000\u{1D4C3}ort\u026D\u2B05\0\0\u2BD6ar\xE1\u2B56m\u0100;e\u0D6E\u2BDF\u0100;q\u0D74\u0D73su\u0100bp\u2BEB\u2BED\xE5\u0CF8\xE5\u0D0B\u0180bcp\u2BF6\u2C11\u2C19\u0200;Ees\u2BFF\u2C00\u0D22\u2C04\u6284;\uC000\u2AC5\u0338et\u0100;e\u0D1B\u2C0Bq\u0100;q\u0D23\u2C00c\u0100;e\u0D32\u2C17\xF1\u0D38\u0200;Ees\u2C22\u2C23\u0D5F\u2C27\u6285;\uC000\u2AC6\u0338et\u0100;e\u0D58\u2C2Eq\u0100;q\u0D60\u2C23\u0200gilr\u2C3D\u2C3F\u2C45\u2C47\xEC\u0BD7lde\u803B\xF1\u40F1\xE7\u0C43iangle\u0100lr\u2C52\u2C5Ceft\u0100;e\u0C1A\u2C5A\xF1\u0C26ight\u0100;e\u0CCB\u2C65\xF1\u0CD7\u0100;m\u2C6C\u2C6D\u43BD\u0180;es\u2C74\u2C75\u2C79\u4023ro;\u6116p;\u6007\u0480DHadgilrs\u2C8F\u2C94\u2C99\u2C9E\u2CA3\u2CB0\u2CB6\u2CD3\u2CE3ash;\u62ADarr;\u6904p;\uC000\u224D\u20D2ash;\u62AC\u0100et\u2CA8\u2CAC;\uC000\u2265\u20D2;\uC000>\u20D2nfin;\u69DE\u0180Aet\u2CBD\u2CC1\u2CC5rr;\u6902;\uC000\u2264\u20D2\u0100;r\u2CCA\u2CCD\uC000<\u20D2ie;\uC000\u22B4\u20D2\u0100At\u2CD8\u2CDCrr;\u6903rie;\uC000\u22B5\u20D2im;\uC000\u223C\u20D2\u0180Aan\u2CF0\u2CF4\u2D02rr;\u61D6r\u0100hr\u2CFA\u2CFDk;\u6923\u0100;o\u13E7\u13E5ear;\u6927\u1253\u1A95\0\0\0\0\0\0\0\0\0\0\0\0\0\u2D2D\0\u2D38\u2D48\u2D60\u2D65\u2D72\u2D84\u1B07\0\0\u2D8D\u2DAB\0\u2DC8\u2DCE\0\u2DDC\u2E19\u2E2B\u2E3E\u2E43\u0100cs\u2D31\u1A97ute\u803B\xF3\u40F3\u0100iy\u2D3C\u2D45r\u0100;c\u1A9E\u2D42\u803B\xF4\u40F4;\u443E\u0280abios\u1AA0\u2D52\u2D57\u01C8\u2D5Alac;\u4151v;\u6A38old;\u69BClig;\u4153\u0100cr\u2D69\u2D6Dir;\u69BF;\uC000\u{1D52C}\u036F\u2D79\0\0\u2D7C\0\u2D82n;\u42DBave\u803B\xF2\u40F2;\u69C1\u0100bm\u2D88\u0DF4ar;\u69B5\u0200acit\u2D95\u2D98\u2DA5\u2DA8r\xF2\u1A80\u0100ir\u2D9D\u2DA0r;\u69BEoss;\u69BBn\xE5\u0E52;\u69C0\u0180aei\u2DB1\u2DB5\u2DB9cr;\u414Dga;\u43C9\u0180cdn\u2DC0\u2DC5\u01CDron;\u43BF;\u69B6pf;\uC000\u{1D560}\u0180ael\u2DD4\u2DD7\u01D2r;\u69B7rp;\u69B9\u0380;adiosv\u2DEA\u2DEB\u2DEE\u2E08\u2E0D\u2E10\u2E16\u6228r\xF2\u1A86\u0200;efm\u2DF7\u2DF8\u2E02\u2E05\u6A5Dr\u0100;o\u2DFE\u2DFF\u6134f\xBB\u2DFF\u803B\xAA\u40AA\u803B\xBA\u40BAgof;\u62B6r;\u6A56lope;\u6A57;\u6A5B\u0180clo\u2E1F\u2E21\u2E27\xF2\u2E01ash\u803B\xF8\u40F8l;\u6298i\u016C\u2E2F\u2E34de\u803B\xF5\u40F5es\u0100;a\u01DB\u2E3As;\u6A36ml\u803B\xF6\u40F6bar;\u633D\u0AE1\u2E5E\0\u2E7D\0\u2E80\u2E9D\0\u2EA2\u2EB9\0\0\u2ECB\u0E9C\0\u2F13\0\0\u2F2B\u2FBC\0\u2FC8r\u0200;ast\u0403\u2E67\u2E72\u0E85\u8100\xB6;l\u2E6D\u2E6E\u40B6le\xEC\u0403\u0269\u2E78\0\0\u2E7Bm;\u6AF3;\u6AFDy;\u443Fr\u0280cimpt\u2E8B\u2E8F\u2E93\u1865\u2E97nt;\u4025od;\u402Eil;\u6030enk;\u6031r;\uC000\u{1D52D}\u0180imo\u2EA8\u2EB0\u2EB4\u0100;v\u2EAD\u2EAE\u43C6;\u43D5ma\xF4\u0A76ne;\u660E\u0180;tv\u2EBF\u2EC0\u2EC8\u43C0chfork\xBB\u1FFD;\u43D6\u0100au\u2ECF\u2EDFn\u0100ck\u2ED5\u2EDDk\u0100;h\u21F4\u2EDB;\u610E\xF6\u21F4s\u0480;abcdemst\u2EF3\u2EF4\u1908\u2EF9\u2EFD\u2F04\u2F06\u2F0A\u2F0E\u402Bcir;\u6A23ir;\u6A22\u0100ou\u1D40\u2F02;\u6A25;\u6A72n\u80BB\xB1\u0E9Dim;\u6A26wo;\u6A27\u0180ipu\u2F19\u2F20\u2F25ntint;\u6A15f;\uC000\u{1D561}nd\u803B\xA3\u40A3\u0500;Eaceinosu\u0EC8\u2F3F\u2F41\u2F44\u2F47\u2F81\u2F89\u2F92\u2F7E\u2FB6;\u6AB3p;\u6AB7u\xE5\u0ED9\u0100;c\u0ECE\u2F4C\u0300;acens\u0EC8\u2F59\u2F5F\u2F66\u2F68\u2F7Eppro\xF8\u2F43urlye\xF1\u0ED9\xF1\u0ECE\u0180aes\u2F6F\u2F76\u2F7Approx;\u6AB9qq;\u6AB5im;\u62E8i\xED\u0EDFme\u0100;s\u2F88\u0EAE\u6032\u0180Eas\u2F78\u2F90\u2F7A\xF0\u2F75\u0180dfp\u0EEC\u2F99\u2FAF\u0180als\u2FA0\u2FA5\u2FAAlar;\u632Eine;\u6312urf;\u6313\u0100;t\u0EFB\u2FB4\xEF\u0EFBrel;\u62B0\u0100ci\u2FC0\u2FC5r;\uC000\u{1D4C5};\u43C8ncsp;\u6008\u0300fiopsu\u2FDA\u22E2\u2FDF\u2FE5\u2FEB\u2FF1r;\uC000\u{1D52E}pf;\uC000\u{1D562}rime;\u6057cr;\uC000\u{1D4C6}\u0180aeo\u2FF8\u3009\u3013t\u0100ei\u2FFE\u3005rnion\xF3\u06B0nt;\u6A16st\u0100;e\u3010\u3011\u403F\xF1\u1F19\xF4\u0F14\u0A80ABHabcdefhilmnoprstux\u3040\u3051\u3055\u3059\u30E0\u310E\u312B\u3147\u3162\u3172\u318E\u3206\u3215\u3224\u3229\u3258\u326E\u3272\u3290\u32B0\u32B7\u0180art\u3047\u304A\u304Cr\xF2\u10B3\xF2\u03DDail;\u691Car\xF2\u1C65ar;\u6964\u0380cdenqrt\u3068\u3075\u3078\u307F\u308F\u3094\u30CC\u0100eu\u306D\u3071;\uC000\u223D\u0331te;\u4155i\xE3\u116Emptyv;\u69B3g\u0200;del\u0FD1\u3089\u308B\u308D;\u6992;\u69A5\xE5\u0FD1uo\u803B\xBB\u40BBr\u0580;abcfhlpstw\u0FDC\u30AC\u30AF\u30B7\u30B9\u30BC\u30BE\u30C0\u30C3\u30C7\u30CAp;\u6975\u0100;f\u0FE0\u30B4s;\u6920;\u6933s;\u691E\xEB\u225D\xF0\u272El;\u6945im;\u6974l;\u61A3;\u619D\u0100ai\u30D1\u30D5il;\u691Ao\u0100;n\u30DB\u30DC\u6236al\xF3\u0F1E\u0180abr\u30E7\u30EA\u30EEr\xF2\u17E5rk;\u6773\u0100ak\u30F3\u30FDc\u0100ek\u30F9\u30FB;\u407D;\u405D\u0100es\u3102\u3104;\u698Cl\u0100du\u310A\u310C;\u698E;\u6990\u0200aeuy\u3117\u311C\u3127\u3129ron;\u4159\u0100di\u3121\u3125il;\u4157\xEC\u0FF2\xE2\u30FA;\u4440\u0200clqs\u3134\u3137\u313D\u3144a;\u6937dhar;\u6969uo\u0100;r\u020E\u020Dh;\u61B3\u0180acg\u314E\u315F\u0F44l\u0200;ips\u0F78\u3158\u315B\u109Cn\xE5\u10BBar\xF4\u0FA9t;\u65AD\u0180ilr\u3169\u1023\u316Esht;\u697D;\uC000\u{1D52F}\u0100ao\u3177\u3186r\u0100du\u317D\u317F\xBB\u047B\u0100;l\u1091\u3184;\u696C\u0100;v\u318B\u318C\u43C1;\u43F1\u0180gns\u3195\u31F9\u31FCht\u0300ahlrst\u31A4\u31B0\u31C2\u31D8\u31E4\u31EErrow\u0100;t\u0FDC\u31ADa\xE9\u30C8arpoon\u0100du\u31BB\u31BFow\xEE\u317Ep\xBB\u1092eft\u0100ah\u31CA\u31D0rrow\xF3\u0FEAarpoon\xF3\u0551ightarrows;\u61C9quigarro\xF7\u30CBhreetimes;\u62CCg;\u42DAingdotse\xF1\u1F32\u0180ahm\u320D\u3210\u3213r\xF2\u0FEAa\xF2\u0551;\u600Foust\u0100;a\u321E\u321F\u63B1che\xBB\u321Fmid;\u6AEE\u0200abpt\u3232\u323D\u3240\u3252\u0100nr\u3237\u323Ag;\u67EDr;\u61FEr\xEB\u1003\u0180afl\u3247\u324A\u324Er;\u6986;\uC000\u{1D563}us;\u6A2Eimes;\u6A35\u0100ap\u325D\u3267r\u0100;g\u3263\u3264\u4029t;\u6994olint;\u6A12ar\xF2\u31E3\u0200achq\u327B\u3280\u10BC\u3285quo;\u603Ar;\uC000\u{1D4C7}\u0100bu\u30FB\u328Ao\u0100;r\u0214\u0213\u0180hir\u3297\u329B\u32A0re\xE5\u31F8mes;\u62CAi\u0200;efl\u32AA\u1059\u1821\u32AB\u65B9tri;\u69CEluhar;\u6968;\u611E\u0D61\u32D5\u32DB\u32DF\u332C\u3338\u3371\0\u337A\u33A4\0\0\u33EC\u33F0\0\u3428\u3448\u345A\u34AD\u34B1\u34CA\u34F1\0\u3616\0\0\u3633cute;\u415Bqu\xEF\u27BA\u0500;Eaceinpsy\u11ED\u32F3\u32F5\u32FF\u3302\u330B\u330F\u331F\u3326\u3329;\u6AB4\u01F0\u32FA\0\u32FC;\u6AB8on;\u4161u\xE5\u11FE\u0100;d\u11F3\u3307il;\u415Frc;\u415D\u0180Eas\u3316\u3318\u331B;\u6AB6p;\u6ABAim;\u62E9olint;\u6A13i\xED\u1204;\u4441ot\u0180;be\u3334\u1D47\u3335\u62C5;\u6A66\u0380Aacmstx\u3346\u334A\u3357\u335B\u335E\u3363\u336Drr;\u61D8r\u0100hr\u3350\u3352\xEB\u2228\u0100;o\u0A36\u0A34t\u803B\xA7\u40A7i;\u403Bwar;\u6929m\u0100in\u3369\xF0nu\xF3\xF1t;\u6736r\u0100;o\u3376\u2055\uC000\u{1D530}\u0200acoy\u3382\u3386\u3391\u33A0rp;\u666F\u0100hy\u338B\u338Fcy;\u4449;\u4448rt\u026D\u3399\0\0\u339Ci\xE4\u1464ara\xEC\u2E6F\u803B\xAD\u40AD\u0100gm\u33A8\u33B4ma\u0180;fv\u33B1\u33B2\u33B2\u43C3;\u43C2\u0400;deglnpr\u12AB\u33C5\u33C9\u33CE\u33D6\u33DE\u33E1\u33E6ot;\u6A6A\u0100;q\u12B1\u12B0\u0100;E\u33D3\u33D4\u6A9E;\u6AA0\u0100;E\u33DB\u33DC\u6A9D;\u6A9Fe;\u6246lus;\u6A24arr;\u6972ar\xF2\u113D\u0200aeit\u33F8\u3408\u340F\u3417\u0100ls\u33FD\u3404lsetm\xE9\u336Ahp;\u6A33parsl;\u69E4\u0100dl\u1463\u3414e;\u6323\u0100;e\u341C\u341D\u6AAA\u0100;s\u3422\u3423\u6AAC;\uC000\u2AAC\uFE00\u0180flp\u342E\u3433\u3442tcy;\u444C\u0100;b\u3438\u3439\u402F\u0100;a\u343E\u343F\u69C4r;\u633Ff;\uC000\u{1D564}a\u0100dr\u344D\u0402es\u0100;u\u3454\u3455\u6660it\xBB\u3455\u0180csu\u3460\u3479\u349F\u0100au\u3465\u346Fp\u0100;s\u1188\u346B;\uC000\u2293\uFE00p\u0100;s\u11B4\u3475;\uC000\u2294\uFE00u\u0100bp\u347F\u348F\u0180;es\u1197\u119C\u3486et\u0100;e\u1197\u348D\xF1\u119D\u0180;es\u11A8\u11AD\u3496et\u0100;e\u11A8\u349D\xF1\u11AE\u0180;af\u117B\u34A6\u05B0r\u0165\u34AB\u05B1\xBB\u117Car\xF2\u1148\u0200cemt\u34B9\u34BE\u34C2\u34C5r;\uC000\u{1D4C8}tm\xEE\xF1i\xEC\u3415ar\xE6\u11BE\u0100ar\u34CE\u34D5r\u0100;f\u34D4\u17BF\u6606\u0100an\u34DA\u34EDight\u0100ep\u34E3\u34EApsilo\xEE\u1EE0h\xE9\u2EAFs\xBB\u2852\u0280bcmnp\u34FB\u355E\u1209\u358B\u358E\u0480;Edemnprs\u350E\u350F\u3511\u3515\u351E\u3523\u352C\u3531\u3536\u6282;\u6AC5ot;\u6ABD\u0100;d\u11DA\u351Aot;\u6AC3ult;\u6AC1\u0100Ee\u3528\u352A;\u6ACB;\u628Alus;\u6ABFarr;\u6979\u0180eiu\u353D\u3552\u3555t\u0180;en\u350E\u3545\u354Bq\u0100;q\u11DA\u350Feq\u0100;q\u352B\u3528m;\u6AC7\u0100bp\u355A\u355C;\u6AD5;\u6AD3c\u0300;acens\u11ED\u356C\u3572\u3579\u357B\u3326ppro\xF8\u32FAurlye\xF1\u11FE\xF1\u11F3\u0180aes\u3582\u3588\u331Bppro\xF8\u331Aq\xF1\u3317g;\u666A\u0680123;Edehlmnps\u35A9\u35AC\u35AF\u121C\u35B2\u35B4\u35C0\u35C9\u35D5\u35DA\u35DF\u35E8\u35ED\u803B\xB9\u40B9\u803B\xB2\u40B2\u803B\xB3\u40B3;\u6AC6\u0100os\u35B9\u35BCt;\u6ABEub;\u6AD8\u0100;d\u1222\u35C5ot;\u6AC4s\u0100ou\u35CF\u35D2l;\u67C9b;\u6AD7arr;\u697Bult;\u6AC2\u0100Ee\u35E4\u35E6;\u6ACC;\u628Blus;\u6AC0\u0180eiu\u35F4\u3609\u360Ct\u0180;en\u121C\u35FC\u3602q\u0100;q\u1222\u35B2eq\u0100;q\u35E7\u35E4m;\u6AC8\u0100bp\u3611\u3613;\u6AD4;\u6AD6\u0180Aan\u361C\u3620\u362Drr;\u61D9r\u0100hr\u3626\u3628\xEB\u222E\u0100;o\u0A2B\u0A29war;\u692Alig\u803B\xDF\u40DF\u0BE1\u3651\u365D\u3660\u12CE\u3673\u3679\0\u367E\u36C2\0\0\0\0\0\u36DB\u3703\0\u3709\u376C\0\0\0\u3787\u0272\u3656\0\0\u365Bget;\u6316;\u43C4r\xEB\u0E5F\u0180aey\u3666\u366B\u3670ron;\u4165dil;\u4163;\u4442lrec;\u6315r;\uC000\u{1D531}\u0200eiko\u3686\u369D\u36B5\u36BC\u01F2\u368B\0\u3691e\u01004f\u1284\u1281a\u0180;sv\u3698\u3699\u369B\u43B8ym;\u43D1\u0100cn\u36A2\u36B2k\u0100as\u36A8\u36AEppro\xF8\u12C1im\xBB\u12ACs\xF0\u129E\u0100as\u36BA\u36AE\xF0\u12C1rn\u803B\xFE\u40FE\u01EC\u031F\u36C6\u22E7es\u8180\xD7;bd\u36CF\u36D0\u36D8\u40D7\u0100;a\u190F\u36D5r;\u6A31;\u6A30\u0180eps\u36E1\u36E3\u3700\xE1\u2A4D\u0200;bcf\u0486\u36EC\u36F0\u36F4ot;\u6336ir;\u6AF1\u0100;o\u36F9\u36FC\uC000\u{1D565}rk;\u6ADA\xE1\u3362rime;\u6034\u0180aip\u370F\u3712\u3764d\xE5\u1248\u0380adempst\u3721\u374D\u3740\u3751\u3757\u375C\u375Fngle\u0280;dlqr\u3730\u3731\u3736\u3740\u3742\u65B5own\xBB\u1DBBeft\u0100;e\u2800\u373E\xF1\u092E;\u625Cight\u0100;e\u32AA\u374B\xF1\u105Aot;\u65ECinus;\u6A3Alus;\u6A39b;\u69CDime;\u6A3Bezium;\u63E2\u0180cht\u3772\u377D\u3781\u0100ry\u3777\u377B;\uC000\u{1D4C9};\u4446cy;\u445Brok;\u4167\u0100io\u378B\u378Ex\xF4\u1777head\u0100lr\u3797\u37A0eftarro\xF7\u084Fightarrow\xBB\u0F5D\u0900AHabcdfghlmoprstuw\u37D0\u37D3\u37D7\u37E4\u37F0\u37FC\u380E\u381C\u3823\u3834\u3851\u385D\u386B\u38A9\u38CC\u38D2\u38EA\u38F6r\xF2\u03EDar;\u6963\u0100cr\u37DC\u37E2ute\u803B\xFA\u40FA\xF2\u1150r\u01E3\u37EA\0\u37EDy;\u445Eve;\u416D\u0100iy\u37F5\u37FArc\u803B\xFB\u40FB;\u4443\u0180abh\u3803\u3806\u380Br\xF2\u13ADlac;\u4171a\xF2\u13C3\u0100ir\u3813\u3818sht;\u697E;\uC000\u{1D532}rave\u803B\xF9\u40F9\u0161\u3827\u3831r\u0100lr\u382C\u382E\xBB\u0957\xBB\u1083lk;\u6580\u0100ct\u3839\u384D\u026F\u383F\0\0\u384Arn\u0100;e\u3845\u3846\u631Cr\xBB\u3846op;\u630Fri;\u65F8\u0100al\u3856\u385Acr;\u416B\u80BB\xA8\u0349\u0100gp\u3862\u3866on;\u4173f;\uC000\u{1D566}\u0300adhlsu\u114B\u3878\u387D\u1372\u3891\u38A0own\xE1\u13B3arpoon\u0100lr\u3888\u388Cef\xF4\u382Digh\xF4\u382Fi\u0180;hl\u3899\u389A\u389C\u43C5\xBB\u13FAon\xBB\u389Aparrows;\u61C8\u0180cit\u38B0\u38C4\u38C8\u026F\u38B6\0\0\u38C1rn\u0100;e\u38BC\u38BD\u631Dr\xBB\u38BDop;\u630Eng;\u416Fri;\u65F9cr;\uC000\u{1D4CA}\u0180dir\u38D9\u38DD\u38E2ot;\u62F0lde;\u4169i\u0100;f\u3730\u38E8\xBB\u1813\u0100am\u38EF\u38F2r\xF2\u38A8l\u803B\xFC\u40FCangle;\u69A7\u0780ABDacdeflnoprsz\u391C\u391F\u3929\u392D\u39B5\u39B8\u39BD\u39DF\u39E4\u39E8\u39F3\u39F9\u39FD\u3A01\u3A20r\xF2\u03F7ar\u0100;v\u3926\u3927\u6AE8;\u6AE9as\xE8\u03E1\u0100nr\u3932\u3937grt;\u699C\u0380eknprst\u34E3\u3946\u394B\u3952\u395D\u3964\u3996app\xE1\u2415othin\xE7\u1E96\u0180hir\u34EB\u2EC8\u3959op\xF4\u2FB5\u0100;h\u13B7\u3962\xEF\u318D\u0100iu\u3969\u396Dgm\xE1\u33B3\u0100bp\u3972\u3984setneq\u0100;q\u397D\u3980\uC000\u228A\uFE00;\uC000\u2ACB\uFE00setneq\u0100;q\u398F\u3992\uC000\u228B\uFE00;\uC000\u2ACC\uFE00\u0100hr\u399B\u399Fet\xE1\u369Ciangle\u0100lr\u39AA\u39AFeft\xBB\u0925ight\xBB\u1051y;\u4432ash\xBB\u1036\u0180elr\u39C4\u39D2\u39D7\u0180;be\u2DEA\u39CB\u39CFar;\u62BBq;\u625Alip;\u62EE\u0100bt\u39DC\u1468a\xF2\u1469r;\uC000\u{1D533}tr\xE9\u39AEsu\u0100bp\u39EF\u39F1\xBB\u0D1C\xBB\u0D59pf;\uC000\u{1D567}ro\xF0\u0EFBtr\xE9\u39B4\u0100cu\u3A06\u3A0Br;\uC000\u{1D4CB}\u0100bp\u3A10\u3A18n\u0100Ee\u3980\u3A16\xBB\u397En\u0100Ee\u3992\u3A1E\xBB\u3990igzag;\u699A\u0380cefoprs\u3A36\u3A3B\u3A56\u3A5B\u3A54\u3A61\u3A6Airc;\u4175\u0100di\u3A40\u3A51\u0100bg\u3A45\u3A49ar;\u6A5Fe\u0100;q\u15FA\u3A4F;\u6259erp;\u6118r;\uC000\u{1D534}pf;\uC000\u{1D568}\u0100;e\u1479\u3A66at\xE8\u1479cr;\uC000\u{1D4CC}\u0AE3\u178E\u3A87\0\u3A8B\0\u3A90\u3A9B\0\0\u3A9D\u3AA8\u3AAB\u3AAF\0\0\u3AC3\u3ACE\0\u3AD8\u17DC\u17DFtr\xE9\u17D1r;\uC000\u{1D535}\u0100Aa\u3A94\u3A97r\xF2\u03C3r\xF2\u09F6;\u43BE\u0100Aa\u3AA1\u3AA4r\xF2\u03B8r\xF2\u09EBa\xF0\u2713is;\u62FB\u0180dpt\u17A4\u3AB5\u3ABE\u0100fl\u3ABA\u17A9;\uC000\u{1D569}im\xE5\u17B2\u0100Aa\u3AC7\u3ACAr\xF2\u03CEr\xF2\u0A01\u0100cq\u3AD2\u17B8r;\uC000\u{1D4CD}\u0100pt\u17D6\u3ADCr\xE9\u17D4\u0400acefiosu\u3AF0\u3AFD\u3B08\u3B0C\u3B11\u3B15\u3B1B\u3B21c\u0100uy\u3AF6\u3AFBte\u803B\xFD\u40FD;\u444F\u0100iy\u3B02\u3B06rc;\u4177;\u444Bn\u803B\xA5\u40A5r;\uC000\u{1D536}cy;\u4457pf;\uC000\u{1D56A}cr;\uC000\u{1D4CE}\u0100cm\u3B26\u3B29y;\u444El\u803B\xFF\u40FF\u0500acdefhiosw\u3B42\u3B48\u3B54\u3B58\u3B64\u3B69\u3B6D\u3B74\u3B7A\u3B80cute;\u417A\u0100ay\u3B4D\u3B52ron;\u417E;\u4437ot;\u417C\u0100et\u3B5D\u3B61tr\xE6\u155Fa;\u43B6r;\uC000\u{1D537}cy;\u4436grarr;\u61DDpf;\uC000\u{1D56B}cr;\uC000\u{1D4CF}\u0100jn\u3B85\u3B87;\u600Dj;\u600C'.split("").map((c) => c.charCodeAt(0))
-);
-
-// node_modules/entities/dist/esm/decode-codepoint.js
-var _a;
-var decodeMap = /* @__PURE__ */ new Map([
-  [0, 65533],
-  // C1 Unicode control character reference replacements
-  [128, 8364],
-  [130, 8218],
-  [131, 402],
-  [132, 8222],
-  [133, 8230],
-  [134, 8224],
-  [135, 8225],
-  [136, 710],
-  [137, 8240],
-  [138, 352],
-  [139, 8249],
-  [140, 338],
-  [142, 381],
-  [145, 8216],
-  [146, 8217],
-  [147, 8220],
-  [148, 8221],
-  [149, 8226],
-  [150, 8211],
-  [151, 8212],
-  [152, 732],
-  [153, 8482],
-  [154, 353],
-  [155, 8250],
-  [156, 339],
-  [158, 382],
-  [159, 376]
-]);
-var fromCodePoint = (
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition, n/no-unsupported-features/es-builtins
-  (_a = String.fromCodePoint) !== null && _a !== void 0 ? _a : function(codePoint) {
-    let output = "";
-    if (codePoint > 65535) {
-      codePoint -= 65536;
-      output += String.fromCharCode(codePoint >>> 10 & 1023 | 55296);
-      codePoint = 56320 | codePoint & 1023;
-    }
-    output += String.fromCharCode(codePoint);
-    return output;
-  }
-);
-function replaceCodePoint(codePoint) {
-  var _a2;
-  if (codePoint >= 55296 && codePoint <= 57343 || codePoint > 1114111) {
-    return 65533;
-  }
-  return (_a2 = decodeMap.get(codePoint)) !== null && _a2 !== void 0 ? _a2 : codePoint;
-}
-
-// node_modules/entities/dist/esm/decode.js
-var CharCodes;
-(function(CharCodes2) {
-  CharCodes2[CharCodes2["NUM"] = 35] = "NUM";
-  CharCodes2[CharCodes2["SEMI"] = 59] = "SEMI";
-  CharCodes2[CharCodes2["EQUALS"] = 61] = "EQUALS";
-  CharCodes2[CharCodes2["ZERO"] = 48] = "ZERO";
-  CharCodes2[CharCodes2["NINE"] = 57] = "NINE";
-  CharCodes2[CharCodes2["LOWER_A"] = 97] = "LOWER_A";
-  CharCodes2[CharCodes2["LOWER_F"] = 102] = "LOWER_F";
-  CharCodes2[CharCodes2["LOWER_X"] = 120] = "LOWER_X";
-  CharCodes2[CharCodes2["LOWER_Z"] = 122] = "LOWER_Z";
-  CharCodes2[CharCodes2["UPPER_A"] = 65] = "UPPER_A";
-  CharCodes2[CharCodes2["UPPER_F"] = 70] = "UPPER_F";
-  CharCodes2[CharCodes2["UPPER_Z"] = 90] = "UPPER_Z";
-})(CharCodes || (CharCodes = {}));
-var TO_LOWER_BIT = 32;
-var BinTrieFlags;
-(function(BinTrieFlags2) {
-  BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
-  BinTrieFlags2[BinTrieFlags2["BRANCH_LENGTH"] = 16256] = "BRANCH_LENGTH";
-  BinTrieFlags2[BinTrieFlags2["JUMP_TABLE"] = 127] = "JUMP_TABLE";
-})(BinTrieFlags || (BinTrieFlags = {}));
-function isNumber(code) {
-  return code >= CharCodes.ZERO && code <= CharCodes.NINE;
-}
-function isHexadecimalCharacter(code) {
-  return code >= CharCodes.UPPER_A && code <= CharCodes.UPPER_F || code >= CharCodes.LOWER_A && code <= CharCodes.LOWER_F;
-}
-function isAsciiAlphaNumeric(code) {
-  return code >= CharCodes.UPPER_A && code <= CharCodes.UPPER_Z || code >= CharCodes.LOWER_A && code <= CharCodes.LOWER_Z || isNumber(code);
-}
-function isEntityInAttributeInvalidEnd(code) {
-  return code === CharCodes.EQUALS || isAsciiAlphaNumeric(code);
-}
-var EntityDecoderState;
-(function(EntityDecoderState2) {
-  EntityDecoderState2[EntityDecoderState2["EntityStart"] = 0] = "EntityStart";
-  EntityDecoderState2[EntityDecoderState2["NumericStart"] = 1] = "NumericStart";
-  EntityDecoderState2[EntityDecoderState2["NumericDecimal"] = 2] = "NumericDecimal";
-  EntityDecoderState2[EntityDecoderState2["NumericHex"] = 3] = "NumericHex";
-  EntityDecoderState2[EntityDecoderState2["NamedEntity"] = 4] = "NamedEntity";
-})(EntityDecoderState || (EntityDecoderState = {}));
-var DecodingMode;
-(function(DecodingMode2) {
-  DecodingMode2[DecodingMode2["Legacy"] = 0] = "Legacy";
-  DecodingMode2[DecodingMode2["Strict"] = 1] = "Strict";
-  DecodingMode2[DecodingMode2["Attribute"] = 2] = "Attribute";
-})(DecodingMode || (DecodingMode = {}));
-var EntityDecoder = class {
-  constructor(decodeTree, emitCodePoint, errors) {
-    this.decodeTree = decodeTree;
-    this.emitCodePoint = emitCodePoint;
-    this.errors = errors;
-    this.state = EntityDecoderState.EntityStart;
-    this.consumed = 1;
-    this.result = 0;
-    this.treeIndex = 0;
-    this.excess = 1;
-    this.decodeMode = DecodingMode.Strict;
-  }
-  /** Resets the instance to make it reusable. */
-  startEntity(decodeMode) {
-    this.decodeMode = decodeMode;
-    this.state = EntityDecoderState.EntityStart;
-    this.result = 0;
-    this.treeIndex = 0;
-    this.excess = 1;
-    this.consumed = 1;
-  }
-  /**
-   * Write an entity to the decoder. This can be called multiple times with partial entities.
-   * If the entity is incomplete, the decoder will return -1.
-   *
-   * Mirrors the implementation of `getDecoder`, but with the ability to stop decoding if the
-   * entity is incomplete, and resume when the next string is written.
-   *
-   * @param input The string containing the entity (or a continuation of the entity).
-   * @param offset The offset at which the entity begins. Should be 0 if this is not the first call.
-   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
-   */
-  write(input, offset) {
-    switch (this.state) {
-      case EntityDecoderState.EntityStart: {
-        if (input.charCodeAt(offset) === CharCodes.NUM) {
-          this.state = EntityDecoderState.NumericStart;
-          this.consumed += 1;
-          return this.stateNumericStart(input, offset + 1);
-        }
-        this.state = EntityDecoderState.NamedEntity;
-        return this.stateNamedEntity(input, offset);
-      }
-      case EntityDecoderState.NumericStart: {
-        return this.stateNumericStart(input, offset);
-      }
-      case EntityDecoderState.NumericDecimal: {
-        return this.stateNumericDecimal(input, offset);
-      }
-      case EntityDecoderState.NumericHex: {
-        return this.stateNumericHex(input, offset);
-      }
-      case EntityDecoderState.NamedEntity: {
-        return this.stateNamedEntity(input, offset);
-      }
-    }
-  }
-  /**
-   * Switches between the numeric decimal and hexadecimal states.
-   *
-   * Equivalent to the `Numeric character reference state` in the HTML spec.
-   *
-   * @param input The string containing the entity (or a continuation of the entity).
-   * @param offset The current offset.
-   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
-   */
-  stateNumericStart(input, offset) {
-    if (offset >= input.length) {
-      return -1;
-    }
-    if ((input.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
-      this.state = EntityDecoderState.NumericHex;
-      this.consumed += 1;
-      return this.stateNumericHex(input, offset + 1);
-    }
-    this.state = EntityDecoderState.NumericDecimal;
-    return this.stateNumericDecimal(input, offset);
-  }
-  addToNumericResult(input, start, end, base) {
-    if (start !== end) {
-      const digitCount = end - start;
-      this.result = this.result * Math.pow(base, digitCount) + Number.parseInt(input.substr(start, digitCount), base);
-      this.consumed += digitCount;
-    }
-  }
-  /**
-   * Parses a hexadecimal numeric entity.
-   *
-   * Equivalent to the `Hexademical character reference state` in the HTML spec.
-   *
-   * @param input The string containing the entity (or a continuation of the entity).
-   * @param offset The current offset.
-   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
-   */
-  stateNumericHex(input, offset) {
-    const startIndex = offset;
-    while (offset < input.length) {
-      const char = input.charCodeAt(offset);
-      if (isNumber(char) || isHexadecimalCharacter(char)) {
-        offset += 1;
-      } else {
-        this.addToNumericResult(input, startIndex, offset, 16);
-        return this.emitNumericEntity(char, 3);
-      }
-    }
-    this.addToNumericResult(input, startIndex, offset, 16);
-    return -1;
-  }
-  /**
-   * Parses a decimal numeric entity.
-   *
-   * Equivalent to the `Decimal character reference state` in the HTML spec.
-   *
-   * @param input The string containing the entity (or a continuation of the entity).
-   * @param offset The current offset.
-   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
-   */
-  stateNumericDecimal(input, offset) {
-    const startIndex = offset;
-    while (offset < input.length) {
-      const char = input.charCodeAt(offset);
-      if (isNumber(char)) {
-        offset += 1;
-      } else {
-        this.addToNumericResult(input, startIndex, offset, 10);
-        return this.emitNumericEntity(char, 2);
-      }
-    }
-    this.addToNumericResult(input, startIndex, offset, 10);
-    return -1;
-  }
-  /**
-   * Validate and emit a numeric entity.
-   *
-   * Implements the logic from the `Hexademical character reference start
-   * state` and `Numeric character reference end state` in the HTML spec.
-   *
-   * @param lastCp The last code point of the entity. Used to see if the
-   *               entity was terminated with a semicolon.
-   * @param expectedLength The minimum number of characters that should be
-   *                       consumed. Used to validate that at least one digit
-   *                       was consumed.
-   * @returns The number of characters that were consumed.
-   */
-  emitNumericEntity(lastCp, expectedLength) {
-    var _a2;
-    if (this.consumed <= expectedLength) {
-      (_a2 = this.errors) === null || _a2 === void 0 ? void 0 : _a2.absenceOfDigitsInNumericCharacterReference(this.consumed);
-      return 0;
-    }
-    if (lastCp === CharCodes.SEMI) {
-      this.consumed += 1;
-    } else if (this.decodeMode === DecodingMode.Strict) {
-      return 0;
-    }
-    this.emitCodePoint(replaceCodePoint(this.result), this.consumed);
-    if (this.errors) {
-      if (lastCp !== CharCodes.SEMI) {
-        this.errors.missingSemicolonAfterCharacterReference();
-      }
-      this.errors.validateNumericCharacterReference(this.result);
-    }
-    return this.consumed;
-  }
-  /**
-   * Parses a named entity.
-   *
-   * Equivalent to the `Named character reference state` in the HTML spec.
-   *
-   * @param input The string containing the entity (or a continuation of the entity).
-   * @param offset The current offset.
-   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
-   */
-  stateNamedEntity(input, offset) {
-    const { decodeTree } = this;
-    let current = decodeTree[this.treeIndex];
-    let valueLength = (current & BinTrieFlags.VALUE_LENGTH) >> 14;
-    for (; offset < input.length; offset++, this.excess++) {
-      const char = input.charCodeAt(offset);
-      this.treeIndex = determineBranch(decodeTree, current, this.treeIndex + Math.max(1, valueLength), char);
-      if (this.treeIndex < 0) {
-        return this.result === 0 || // If we are parsing an attribute
-        this.decodeMode === DecodingMode.Attribute && // We shouldn't have consumed any characters after the entity,
-        (valueLength === 0 || // And there should be no invalid characters.
-        isEntityInAttributeInvalidEnd(char)) ? 0 : this.emitNotTerminatedNamedEntity();
-      }
-      current = decodeTree[this.treeIndex];
-      valueLength = (current & BinTrieFlags.VALUE_LENGTH) >> 14;
-      if (valueLength !== 0) {
-        if (char === CharCodes.SEMI) {
-          return this.emitNamedEntityData(this.treeIndex, valueLength, this.consumed + this.excess);
-        }
-        if (this.decodeMode !== DecodingMode.Strict) {
-          this.result = this.treeIndex;
-          this.consumed += this.excess;
-          this.excess = 0;
-        }
-      }
-    }
-    return -1;
-  }
-  /**
-   * Emit a named entity that was not terminated with a semicolon.
-   *
-   * @returns The number of characters consumed.
-   */
-  emitNotTerminatedNamedEntity() {
-    var _a2;
-    const { result, decodeTree } = this;
-    const valueLength = (decodeTree[result] & BinTrieFlags.VALUE_LENGTH) >> 14;
-    this.emitNamedEntityData(result, valueLength, this.consumed);
-    (_a2 = this.errors) === null || _a2 === void 0 ? void 0 : _a2.missingSemicolonAfterCharacterReference();
-    return this.consumed;
-  }
-  /**
-   * Emit a named entity.
-   *
-   * @param result The index of the entity in the decode tree.
-   * @param valueLength The number of bytes in the entity.
-   * @param consumed The number of characters consumed.
-   *
-   * @returns The number of characters consumed.
-   */
-  emitNamedEntityData(result, valueLength, consumed) {
-    const { decodeTree } = this;
-    this.emitCodePoint(valueLength === 1 ? decodeTree[result] & ~BinTrieFlags.VALUE_LENGTH : decodeTree[result + 1], consumed);
-    if (valueLength === 3) {
-      this.emitCodePoint(decodeTree[result + 2], consumed);
-    }
-    return consumed;
-  }
-  /**
-   * Signal to the parser that the end of the input was reached.
-   *
-   * Remaining data will be emitted and relevant errors will be produced.
-   *
-   * @returns The number of characters consumed.
-   */
-  end() {
-    var _a2;
-    switch (this.state) {
-      case EntityDecoderState.NamedEntity: {
-        return this.result !== 0 && (this.decodeMode !== DecodingMode.Attribute || this.result === this.treeIndex) ? this.emitNotTerminatedNamedEntity() : 0;
-      }
-      // Otherwise, emit a numeric entity if we have one.
-      case EntityDecoderState.NumericDecimal: {
-        return this.emitNumericEntity(0, 2);
-      }
-      case EntityDecoderState.NumericHex: {
-        return this.emitNumericEntity(0, 3);
-      }
-      case EntityDecoderState.NumericStart: {
-        (_a2 = this.errors) === null || _a2 === void 0 ? void 0 : _a2.absenceOfDigitsInNumericCharacterReference(this.consumed);
-        return 0;
-      }
-      case EntityDecoderState.EntityStart: {
-        return 0;
-      }
-    }
-  }
-};
-function getDecoder(decodeTree) {
-  let returnValue = "";
-  const decoder = new EntityDecoder(decodeTree, (data) => returnValue += fromCodePoint(data));
-  return function decodeWithTrie(input, decodeMode) {
-    let lastIndex = 0;
-    let offset = 0;
-    while ((offset = input.indexOf("&", offset)) >= 0) {
-      returnValue += input.slice(lastIndex, offset);
-      decoder.startEntity(decodeMode);
-      const length = decoder.write(
-        input,
-        // Skip the "&"
-        offset + 1
-      );
-      if (length < 0) {
-        lastIndex = offset + decoder.end();
-        break;
-      }
-      lastIndex = offset + length;
-      offset = length === 0 ? lastIndex + 1 : lastIndex;
-    }
-    const result = returnValue + input.slice(lastIndex);
-    returnValue = "";
-    return result;
-  };
-}
-function determineBranch(decodeTree, current, nodeIndex, char) {
-  const branchCount = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
-  const jumpOffset = current & BinTrieFlags.JUMP_TABLE;
-  if (branchCount === 0) {
-    return jumpOffset !== 0 && char === jumpOffset ? nodeIndex : -1;
-  }
-  if (jumpOffset) {
-    const value = char - jumpOffset;
-    return value < 0 || value >= branchCount ? -1 : decodeTree[nodeIndex + value] - 1;
-  }
-  let lo = nodeIndex;
-  let hi = lo + branchCount - 1;
-  while (lo <= hi) {
-    const mid = lo + hi >>> 1;
-    const midValue = decodeTree[mid];
-    if (midValue < char) {
-      lo = mid + 1;
-    } else if (midValue > char) {
-      hi = mid - 1;
-    } else {
-      return decodeTree[mid + branchCount];
-    }
-  }
-  return -1;
-}
-var htmlDecoder = /* @__PURE__ */ getDecoder(htmlDecodeTree);
-function decodeHTMLStrict(htmlString) {
-  return htmlDecoder(htmlString, DecodingMode.Strict);
-}
-
-// node_modules/entities/dist/esm/escape.js
-var getCodePoint = (
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  String.prototype.codePointAt == null ? (c, index) => (c.charCodeAt(index) & 64512) === 55296 ? (c.charCodeAt(index) - 55296) * 1024 + c.charCodeAt(index + 1) - 56320 + 65536 : c.charCodeAt(index) : (
-    // http://mathiasbynens.be/notes/javascript-encoding#surrogate-formulae
-    (input, index) => input.codePointAt(index)
-  )
-);
-
-// node_modules/entities/dist/esm/index.js
-var EntityLevel;
-(function(EntityLevel2) {
-  EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
-  EntityLevel2[EntityLevel2["HTML"] = 1] = "HTML";
-})(EntityLevel || (EntityLevel = {}));
-var EncodingMode;
-(function(EncodingMode2) {
-  EncodingMode2[EncodingMode2["UTF8"] = 0] = "UTF8";
-  EncodingMode2[EncodingMode2["ASCII"] = 1] = "ASCII";
-  EncodingMode2[EncodingMode2["Extensive"] = 2] = "Extensive";
-  EncodingMode2[EncodingMode2["Attribute"] = 3] = "Attribute";
-  EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
-})(EncodingMode || (EncodingMode = {}));
-
-// src/attachments/AttachmentReferences.ts
-var key = (s) => s.normalize("NFC").toLowerCase();
-var basename = (s) => s.slice(s.lastIndexOf("/") + 1);
-function isDrawing(source2, text) {
-  return /\.(canvas|excalidraw)(\.(md|markdown))?$/i.test(source2) || /^[\t ]*["']?excalidraw-plugin["']?[\t ]*:/mi.test(text);
-}
-function decode(s) {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s.replace(/(?:%[0-9a-f]{2})+/gi, (part) => {
-      try {
-        return decodeURIComponent(part);
-      } catch {
-        return part;
-      }
-    });
-  }
-}
-function relative(source2, target) {
-  const parts = target.startsWith("/") ? [] : source2.split("/").slice(0, -1);
-  for (const part of target.split("/")) {
-    if (part === "..") parts.pop();
-    else if (part && part !== ".") parts.push(part);
-  }
-  return parts.join("/");
-}
-var AttachmentReferences = class {
-  constructor(paths, cache) {
-    this.cache = cache;
-    this.names = /* @__PURE__ */ new Map();
-    this.paths = /* @__PURE__ */ new Set();
-    this.lengths = /* @__PURE__ */ new Set();
-    this.findings = /* @__PURE__ */ new Map();
-    for (const target of paths) {
-      const name2 = key(basename(target));
-      this.lengths.add(name2.length);
-      const group = this.names.get(name2) || [];
-      group.push(target);
-      this.names.set(name2, group);
-      this.paths.add(target);
-    }
-  }
-  get(target) {
-    return this.findings.get(target);
-  }
-  mark(target, category, reason) {
-    const old = this.findings.get(target);
-    if (!old || category === "Referenced" || category === "Protected" && old.category === "Uncertain") {
-      this.findings.set(target, { category, reason });
-    }
-  }
-  resolve(source2, raw, kind) {
-    if (/^(?:https?:|data:|mailto:|\/\/)/i.test(raw.trim())) return;
-    if (this.paths.has(raw)) this.mark(raw, kind, source2);
-    const link = raw.trim().split(/[|#?]/, 1)[0].replace(/\\([ ()[\]#])/g, "$1").replace(/\\/g, "/");
-    for (const candidate of /* @__PURE__ */ new Set([raw, link, decode(link).trim()])) {
-      this.resolveCandidate(source2, candidate, kind);
-    }
-  }
-  resolveCandidate(source2, decoded, kind) {
-    if (!decoded) return;
-    const candidates2 = this.names.get(key(basename(decoded))) || [];
-    const resolved = this.cache.getFirstLinkpathDest(decoded, source2)?.path;
-    if (resolved && this.paths.has(resolved)) this.mark(resolved, kind, source2);
-    if (!candidates2.length) return;
-    const direct = key(decoded.replace(/^\//, ""));
-    const local = key(relative(source2, decoded));
-    const matches = candidates2.filter((p) => key(p) === local || key(p) === direct);
-    const ambiguous = candidates2.length > 1 && !decoded.includes("/");
-    for (const p of candidates2) {
-      if (ambiguous || matches.length > 1) {
-        this.mark(p, "Uncertain", "Ambiguous name in " + source2);
-      } else if (matches.includes(p) || !decoded.includes("/") && candidates2.length === 1) {
-        this.mark(p, kind, source2);
-      } else if (!matches.length && !resolved) {
-        this.mark(p, "Uncertain", "Unresolved path in " + source2);
-      }
-    }
-  }
-  add(file, text, projected = false) {
-    const source2 = file.path;
-    const drawing = isDrawing(source2, text);
-    const kind = drawing ? "Protected" : "Referenced";
-    if (/\.(canvas|excalidraw)$/i.test(source2)) {
-      const data = JSON.parse(text);
-      if (!data || typeof data !== "object" || /\.canvas$/i.test(source2) && !Array.isArray(data.nodes)) {
-        throw new Error("Cannot inspect drawing: " + source2);
-      }
-      for (const node of data.nodes || []) {
-        if (typeof node.file === "string") this.resolve(source2, node.file, "Protected");
-        if (typeof node.text === "string") this.readLinks(source2, node.text, "Protected");
-      }
-    } else if (!projected) {
-      const meta2 = this.cache.getFileCache(file);
-      if (!meta2 && /\.md$/i.test(source2)) throw new Error("Waiting for the Markdown index: " + source2);
-      for (const target of Object.keys(this.cache.resolvedLinks[source2] || {})) {
-        if (this.paths.has(target)) this.mark(target, kind, source2);
-      }
-      for (const link of [...meta2?.links || [], ...meta2?.embeds || [], ...meta2?.frontmatterLinks || []]) {
-        this.resolve(source2, link.link, kind);
-      }
-      for (const link of Object.keys(this.cache.unresolvedLinks[source2] || {})) this.resolve(source2, link, "Uncertain");
-    }
-    this.readLinks(source2, text, kind);
-  }
-  readLinks(source2, text, kind) {
-    const patterns = [
-      /\[\[([^\]\n]+)\]\]/g,
-      /\]\(\s*(?:<([^>\n]+)>|((?:\\.|\([^()\n]*\)|[^()\\\n])+?)(?:\s+["'][^"']*["'])?\s*\))/g,
-      /^\s*\[[^\]\n]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm,
-      /\b(?:src|href|poster|data)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi,
-      /\burl\(\s*["']?([^"')\n]+)["']?\s*\)/gi
-    ];
-    const normalized = decodeHTMLStrict(text);
-    if (normalized !== text) this.protectNames(source2, key(text));
-    for (const pattern of patterns) {
-      for (const m of normalized.matchAll(pattern)) this.resolve(source2, m[1] || m[2] || m[3] || "", kind);
-    }
-    const yaml = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(normalized);
-    if (yaml) for (const m of yaml[1].matchAll(/^[ \t]*(?:[^:\n]+:|-)[ \t]*["']?([^"'\n]+?)["']?[ \t]*$/gm)) {
-      this.resolve(source2, m[1], "Protected");
-    }
-    const literal2 = normalized.replace(/https?:\/\/[^\s<>"\x27\])]+/gi, " ");
-    for (const raw of /* @__PURE__ */ new Set([literal2, decode(literal2)])) this.protectNames(source2, key(raw.replace(/\\([ ()[\]#])/g, "$1")));
-  }
-  protectNames(source2, raw) {
-    for (const m of raw.matchAll(/\.[a-z0-9]{2,5}\b/g)) {
-      const end = m.index + m[0].length;
-      for (const length of this.lengths) {
-        if (length > end) continue;
-        const group = this.names.get(raw.slice(end - length, end));
-        if (group) for (const path7 of group) this.mark(path7, "Uncertain", "Possible reference in " + source2);
-      }
-    }
-  }
-};
-
-// src/git/restore.ts
-var fs3 = require("fs");
-var { createHash } = require("crypto");
-var { spawn } = require("child_process");
-var RestoreSafetyError = class extends Error {
-  constructor(message, backupPath) {
-    super(message);
-    this.backupPath = backupPath;
-  }
-};
-function fileStamp(stat2) {
-  if (!stat2.isFile()) throw new Error("Target is not a regular file.");
-  return [stat2.dev, stat2.ino, stat2.mode, stat2.size, stat2.ctimeMs, stat2.mtimeMs].join(":");
-}
-function verifyTarget(absolute, snapshot) {
-  if (snapshot.exists && snapshot.stamp !== fileStamp(fs3.lstatSync(absolute))) {
-    throw new Error("File changed before replacement. Review and retry.");
-  }
-}
-function sameFile(a, b) {
-  return a.isFile() && b.isFile() && a.dev === b.dev && a.ino === b.ino && a.mode === b.mode && a.size === b.size && a.ctimeMs === b.ctimeMs && a.mtimeMs === b.mtimeMs;
-}
-async function restoreSnapshot(absolute, blobId) {
-  let stat2;
-  try {
-    stat2 = fs3.lstatSync(absolute);
-  } catch (error) {
-    if (error?.code !== "ENOENT" || blobId) throw error;
-    return { exists: false, stamp: null, sha256: null, dev: null, ino: null, mode: null };
-  }
-  if (!stat2.isFile()) throw new Error("Target is not a regular file.");
-  const handle = await fs3.promises.open(absolute, fs3.constants.O_RDONLY | (fs3.constants.O_NOFOLLOW || 0));
-  try {
-    const before = await handle.stat();
-    if (!sameFile(stat2, before)) throw new Error("File changed before verification.");
-    const digest2 = createHash("sha256");
-    const gitDigest = blobId && createHash(blobId.length === 40 ? "sha1" : "sha256").update(`blob ${before.size}\0`);
-    const chunk = Buffer.allocUnsafe(256 * 1024);
-    let total2 = 0;
-    while (total2 < before.size) {
-      const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, before.size - total2), total2);
-      if (!bytesRead) throw new Error("File changed during verification.");
-      total2 += bytesRead;
-      const bytes = chunk.subarray(0, bytesRead);
-      digest2.update(bytes);
-      gitDigest?.update(bytes);
-    }
-    if (!sameFile(before, await handle.stat()) || !sameFile(before, fs3.lstatSync(absolute))) {
-      throw new Error("File changed during verification.");
-    }
-    if (gitDigest && gitDigest.digest("hex") !== blobId) throw new Error("Restored content does not match the Git blob.");
-    return { exists: true, stamp: fileStamp(before), sha256: digest2.digest("hex"), dev: before.dev, ino: before.ino, mode: before.mode & 511 };
-  } finally {
-    await handle.close();
-  }
-}
-async function writeRestoreBlob(executable, cwd, blobId, handle) {
-  await new Promise((resolve, reject2) => {
-    const child = spawn(executable, ["cat-file", "blob", blobId], {
-      cwd,
-      windowsHide: true,
-      stdio: ["ignore", handle.fd, "pipe"]
-    });
-    let diagnostic = "";
-    child.stderr.on("data", (chunk) => {
-      if (diagnostic.length < 4096) diagnostic += chunk.toString("utf8").slice(0, 4096 - diagnostic.length);
-    });
-    child.once("error", reject2);
-    child.once("close", (code) => {
-      if (code === 0) resolve();
-      else reject2(new Error(diagnostic.trim() || "Git failed while restoring file content."));
-    });
-  });
-  await handle.sync();
-}
-function verifyRestoreTemp(absolute, verified) {
-  if (!sameFile(verified, fs3.lstatSync(absolute))) throw new Error("Restore temporary file changed.");
-}
-
-// src/attachments/StaticSvg.ts
-var import_saxes = __toESM(require_saxes());
-var { TextDecoder } = require("util");
-var svgNamespace = "http://www.w3.org/2000/svg";
-var svgLimit = 2 * 1024 * 1024;
-var elements = /* @__PURE__ */ new Set([
-  "svg",
-  "g",
-  "defs",
-  "title",
-  "desc",
-  "path",
-  "circle",
-  "ellipse",
-  "line",
-  "polygon",
-  "polyline",
-  "rect",
-  "text",
-  "tspan",
-  "linearGradient",
-  "radialGradient",
-  "stop",
-  "clipPath"
-]);
-var attributes = /* @__PURE__ */ new Set([
-  "id",
-  "class",
-  "version",
-  "viewBox",
-  "preserveAspectRatio",
-  "width",
-  "height",
-  "x",
-  "y",
-  "x1",
-  "x2",
-  "y1",
-  "y2",
-  "cx",
-  "cy",
-  "r",
-  "rx",
-  "ry",
-  "fx",
-  "fy",
-  "fr",
-  "dx",
-  "dy",
-  "d",
-  "points",
-  "transform",
-  "pathLength",
-  "rotate",
-  "textLength",
-  "lengthAdjust",
-  "gradientUnits",
-  "gradientTransform",
-  "spreadMethod",
-  "offset",
-  "clipPathUnits",
-  "role",
-  "aria-label",
-  "aria-labelledby",
-  "aria-hidden",
-  "focusable"
-]);
-var presentation = /* @__PURE__ */ new Set([
-  "fill",
-  "fill-rule",
-  "fill-opacity",
-  "stroke",
-  "stroke-width",
-  "stroke-opacity",
-  "stroke-linecap",
-  "stroke-linejoin",
-  "stroke-miterlimit",
-  "stroke-dasharray",
-  "stroke-dashoffset",
-  "opacity",
-  "color",
-  "stop-color",
-  "stop-opacity",
-  "clip-path",
-  "clip-rule",
-  "vector-effect",
-  "font-family",
-  "font-size",
-  "font-style",
-  "font-weight",
-  "letter-spacing",
-  "text-anchor",
-  "dominant-baseline",
-  "display",
-  "visibility",
-  "shape-rendering",
-  "paint-order"
-]);
-function reject() {
-  throw new Error("Unsupported SVG");
-}
-function checkPaint(name2, value) {
-  const v = value.trim();
-  if (!presentation.has(name2)) reject();
-  if (/^[a-zA-Z0-9#.,% +_-]+$/.test(v)) return;
-  if (/^(?:rgb|hsl)a?\([0-9.,% +\/-]+\)$/i.test(v)) return;
-  if (["fill", "stroke", "clip-path"].includes(name2) && /^url\(#[a-zA-Z_][\w.-]*\)$/.test(v)) return;
-  reject();
-}
-function validateStaticSvg(bytes) {
-  if (!bytes.byteLength || bytes.byteLength > svgLimit) reject();
-  const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const parser2 = new import_saxes.SaxesParser({ xmlns: true });
-  let count = 0, depth = 0;
-  for (const event of ["error", "doctype", "processinginstruction", "cdata"]) parser2.on(event, reject);
-  parser2.on("xmldecl", (decl) => {
-    if (decl.version !== "1.0" || decl.encoding && !/^utf-8$/i.test(decl.encoding)) reject();
-  });
-  parser2.on("opentag", (tag) => {
-    if (++count > 2e4 || ++depth > 64 || count === 1 && tag.name !== "svg" || tag.uri !== svgNamespace || !elements.has(tag.name)) reject();
-    for (const attr of Object.values(tag.attributes)) {
-      const { name: name2, value } = attr;
-      if (name2 === "xmlns" && value === svgNamespace) continue;
-      if (name2 === "xmlns:xlink" && value === "http://www.w3.org/1999/xlink") continue;
-      if (name2 === "xml:space" && /^(default|preserve)$/.test(value)) continue;
-      if (attr.uri || attr.prefix) reject();
-      if (name2 === "style") {
-        for (const declaration of value.split(";")) {
-          if (!declaration.trim()) continue;
-          const parts = declaration.split(":");
-          if (parts.length !== 2) reject();
-          checkPaint(parts[0].trim(), parts[1]);
-        }
-      } else if (!attributes.has(name2)) checkPaint(name2, value);
-    }
-  });
-  parser2.on("closetag", () => {
-    depth--;
-  });
-  parser2.write(xml).close();
-  if (!count || depth) reject();
-}
-
-// src/attachments/RemoteDownload.ts
-var ipaddr = __toESM(require_ipaddr());
-var dns = require("dns");
-var https = require("https");
-var net = require("net");
-var fileLimit = 20 * 1024 * 1024;
-var taskLimit = 10 * fileLimit;
-var DownloadProblem = class extends Error {
-};
-var RetryDownload = class extends DownloadProblem {
-};
-function publicAddress(address) {
-  if (!net.isIP(address)) return false;
-  const ip = ipaddr.parse(address);
-  if (ip.range() !== "unicast") return false;
-  if (ip.kind() === "ipv4") return true;
-  const bytes = ip.toByteArray();
-  return (bytes[0] & 224) === 32 && !(bytes[0] === 32 && bytes[1] === 1 && bytes[2] <= 1) && !(bytes[0] === 63 && bytes[1] === 255 && bytes[2] < 16);
-}
-function checkRemote(url) {
-  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  if (url.protocol !== "https:" || url.username || url.password || url.port || (net.isIP(host) ? !publicAddress(host) : !host.includes(".") || /\.(local|localhost|internal|home|lan|onion|arpa)$/i.test(host))) {
-    throw new DownloadProblem("Requires a public HTTPS address on port 443 without login credentials.");
-  }
-}
-function publicLookup(host, options, done) {
-  dns.lookup(host, { all: true, verbatim: true }, (err, records) => {
-    if (err || !records?.length) {
-      done(err?.code === "EAI_AGAIN" ? new RetryDownload("Temporary DNS failure.") : new DownloadProblem("DNS lookup failed. Check the host and network."));
-      return;
-    }
-    if (records.some((r) => !publicAddress(r.address))) {
-      done(new DownloadProblem("Blocked non-public DNS answer. Check DNS or proxy settings, or choose a local copy."));
-      return;
-    }
-    const eligible = records.filter((r) => !options.family || r.family === options.family);
-    if (!eligible.length) {
-      done(new DownloadProblem("No compatible public address."));
-      return;
-    }
-    if (options.all) done(null, eligible);
-    else done(null, eligible[0].address, eligible[0].family);
-  });
-}
-function validateMedia(bytes, type, kind) {
-  const mime = type.split(";")[0].trim().toLowerCase();
-  const start = bytes.subarray(0, 16).toString("hex");
-  const tag = (a, b) => bytes.subarray(a, b).toString("latin1");
-  let ext = "";
-  if (kind === "pdf") {
-    if (/^%PDF-[12]\.\d/.test(tag(0, 8)) && /%%EOF\s*$/.test(tag(-1024, bytes.length))) ext = "pdf";
-  } else if (start.startsWith("89504e470d0a1a0a0000000d49484452") && bytes.length > 44 && tag(-8, -4) === "IEND") ext = "png";
-  else if (start.startsWith("ffd8ff") && bytes.length > 16 && bytes.readUInt16BE(bytes.length - 2) === 65497) ext = "jpg";
-  else if (/^GIF8[79]a/.test(tag(0, 6)) && bytes.length > 13 && bytes[bytes.length - 1] === 59) ext = "gif";
-  else if (tag(0, 4) === "RIFF" && tag(8, 15) === "WEBPVP8" && bytes.readUInt32LE(4) + 8 === bytes.length) ext = "webp";
-  else if (bytes.length >= 24 && tag(4, 8) === "ftyp" && /^(avif|avis)$/.test(tag(8, 12)) && bytes.readUInt32BE(0) <= bytes.length) ext = "avif";
-  if (kind === "image" && !ext && (mime === "image/svg+xml" || !mime || mime === "application/octet-stream")) {
-    if (bytes.length > svgLimit) throw new DownloadProblem("SVG exceeds the 2 MiB limit.");
-    try {
-      validateStaticSvg(bytes);
-    } catch {
-      throw new DownloadProblem("Unsupported or unsafe SVG. Choose a static UTF-8 SVG without scripts or external content.");
-    }
-    ext = "svg";
-  }
-  const expected = ext === "pdf" ? "application/pdf" : "image/" + (ext === "jpg" ? "jpeg" : ext === "svg" ? "svg+xml" : ext);
-  if (!ext || mime && mime !== expected && mime !== "application/octet-stream" && !(ext === "jpg" && mime === "image/jpg")) {
-    throw new DownloadProblem("Unsupported, incomplete or mismatched content.");
-  }
-  return ext;
-}
-function svgPath(name2) {
-  try {
-    return /\.svg\/*$/i.test(decodeURIComponent(name2).trim());
-  } catch {
-    return false;
-  }
-}
-async function requestMedia(url, kind, signal, budget) {
-  const expectSvg = kind === "image" && svgPath(url.pathname);
-  for (let hop = 0; hop <= 4; hop++) {
-    checkRemote(url);
-    if (signal.aborted) throw new DownloadProblem("Cancelled.");
-    if (budget.remaining <= 0) throw new DownloadProblem("Batch download limit reached.");
-    const response = await new Promise((resolve, reject2) => {
-      const request = https.request(url, {
-        method: "GET",
-        agent: false,
-        autoSelectFamily: true,
-        lookup: publicLookup,
-        signal,
-        headers: { "Accept-Encoding": "identity", Accept: kind === "pdf" ? "application/pdf" : "image/*" }
-      }, resolve);
-      request.on("error", (e) => {
-        if (e instanceof DownloadProblem) reject2(e);
-        else if (["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"].includes(e.code)) {
-          reject2(new RetryDownload("Temporary network failure."));
-        } else if (/CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY/.test(e.code || "")) {
-          reject2(new DownloadProblem("TLS verification failed. Check the server certificate or proxy."));
-        } else reject2(new DownloadProblem("Connection failed. Check the host or network."));
-      });
-      request.end();
-    });
-    try {
-      const status = response.statusCode;
-      if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
-        try {
-          url = new URL(response.headers.location, url);
-        } catch {
-          throw new DownloadProblem("Invalid redirect.");
-        }
-        continue;
-      }
-      if ([502, 503, 504].includes(status)) throw new RetryDownload("HTTP " + status + " after retries.");
-      if (status !== 200) throw new DownloadProblem(Number.isInteger(status) ? "HTTP " + status : "Invalid HTTP response.");
-      const expected = Number(response.headers["content-length"] ?? -1);
-      const type = response.headers["content-type"] || "";
-      const limit = expectSvg || /^image\/svg\+xml\s*(?:;|$)/i.test(type) ? svgLimit : fileLimit;
-      if (expected > limit || expected > budget.remaining) throw new DownloadProblem("Download exceeds size limit.");
-      const chunks = [];
-      let size2 = 0;
-      for await (const chunk of response) {
-        if (signal.aborted) throw new DownloadProblem("Cancelled.");
-        size2 += chunk.length;
-        budget.remaining -= chunk.length;
-        if (size2 > limit || budget.remaining < 0) throw new DownloadProblem("Download exceeds size limit.");
-        chunks.push(chunk);
-      }
-      if (expected >= 0 && size2 !== expected) throw new DownloadProblem("Incomplete download.");
-      const bytes = Buffer.concat(chunks);
-      const ext = validateMedia(bytes, type, kind);
-      if (expectSvg && ext !== "svg") throw new DownloadProblem("Expected a static SVG.");
-      return { bytes, ext };
-    } finally {
-      response.destroy();
-    }
-  }
-  throw new DownloadProblem("Too many redirects.");
-}
-async function downloadMedia(href, kind, signal, budget) {
-  if (signal.aborted) throw new DownloadProblem("Cancelled.");
-  const controller = new AbortController();
-  const stop = () => controller.abort();
-  signal.addEventListener("abort", stop, { once: true });
-  const timer = window.setTimeout(stop, 3e4);
-  try {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return await requestMedia(new URL(href), kind, controller.signal, budget);
-      } catch (e) {
-        if (controller.signal.aborted) throw new DownloadProblem(signal.aborted ? "Cancelled." : "Download timed out.");
-        if (attempt >= 2 || !(e instanceof RetryDownload)) throw e;
-        await new Promise((resolve) => window.setTimeout(resolve, 300 * (attempt + 1)));
-      }
-    }
-  } finally {
-    window.clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
-  }
-}
-async function readLocalCopy(file, kind) {
-  if (!file.size || file.size > fileLimit) throw new DownloadProblem("Choose a nonempty file up to 20 MiB.");
-  const expectSvg = svgPath(file.name || "") || file.type === "image/svg+xml";
-  if (expectSvg && file.size > svgLimit) throw new DownloadProblem("SVG exceeds the 2 MiB limit.");
-  const bytes = Buffer.from(await file.arrayBuffer());
-  if (bytes.length !== file.size) throw new DownloadProblem("Local file changed. Select it again.");
-  const ext = validateMedia(bytes, file.type, kind);
-  if (expectSvg && ext !== "svg") throw new DownloadProblem("Expected a static SVG.");
-  return { bytes, ext };
-}
 
 // node_modules/@lezer/common/dist/index.js
 var DefaultBufferLength = 1024;
@@ -5188,14 +4100,14 @@ function buildTree(data) {
       return makeTree(type, children2, positions2, length2, lookAhead2, contextHash2);
     };
   }
-  function makeRepeatLeaf(children2, positions2, base, i, from, to, type, lookAhead2, contextHash2) {
+  function makeRepeatLeaf(children2, positions2, base2, i, from, to, type, lookAhead2, contextHash2) {
     let localChildren = [], localPositions = [];
     while (children2.length > i) {
       localChildren.push(children2.pop());
-      localPositions.push(positions2.pop() + base - from);
+      localPositions.push(positions2.pop() + base2 - from);
     }
     children2.push(makeTree(nodeSet.types[type], localChildren, localPositions, to - from, lookAhead2 - to, contextHash2));
-    positions2.push(from - base);
+    positions2.push(from - base2);
   }
   function makeTree(type, children2, positions2, length2, lookAhead2, contextHash2, props) {
     if (contextHash2) {
@@ -5386,10 +4298,10 @@ var Tag = class _Tag {
   /**
   @internal
   */
-  constructor(name2, set, base, modified) {
+  constructor(name2, set, base2, modified) {
     this.name = name2;
     this.set = set;
-    this.base = base;
+    this.base = base2;
     this.modified = modified;
     this.id = nextTagID++;
   }
@@ -5441,17 +4353,17 @@ var Modifier = class _Modifier {
     this.instances = [];
     this.id = nextModifierID++;
   }
-  static get(base, mods) {
+  static get(base2, mods) {
     if (!mods.length)
-      return base;
-    let exists = mods[0].instances.find((t2) => t2.base == base && sameArray(mods, t2.modified));
+      return base2;
+    let exists = mods[0].instances.find((t2) => t2.base == base2 && sameArray(mods, t2.modified));
     if (exists)
       return exists;
-    let set = [], tag = new Tag(base.name, set, base, mods);
+    let set = [], tag = new Tag(base2.name, set, base2, mods);
     for (let m of mods)
       m.instances.push(tag);
     let configs = powerSet(mods);
-    for (let parent of base.set)
+    for (let parent of base2.set)
       if (!parent.modified.length)
         for (let config of configs)
           set.push(_Modifier.get(parent, config));
@@ -6352,10 +5264,10 @@ function addCodeText(marks, from, to) {
 var DefaultBlockParsers = {
   LinkReference: void 0,
   IndentedCode(cx, line) {
-    let base = line.baseIndent + 4;
-    if (line.indent < base)
+    let base2 = line.baseIndent + 4;
+    if (line.indent < base2)
       return false;
-    let start = line.findColumn(base);
+    let start = line.findColumn(base2);
     let from = cx.lineStart + start, to = cx.lineStart + line.text.length;
     let marks = [], pendingMarks = [];
     addCodeText(marks, from, to);
@@ -6364,7 +5276,7 @@ var DefaultBlockParsers = {
         addCodeText(pendingMarks, cx.lineStart - 1, cx.lineStart);
         for (let m of line.markers)
           pendingMarks.push(m);
-      } else if (line.indent < base) {
+      } else if (line.indent < base2) {
         break;
       } else {
         if (pendingMarks.length) {
@@ -6570,11 +5482,11 @@ var LinkReferenceParser = class {
       } else if (this.stage == 2) {
         let skip = skipSpace(content2, this.pos), end = 0;
         if (skip > this.pos) {
-          let title = parseLinkTitle(content2, skip, this.start);
-          if (title) {
-            let titleEnd = lineEnd(content2, title.to - this.start);
+          let title2 = parseLinkTitle(content2, skip, this.start);
+          if (title2) {
+            let titleEnd = lineEnd(content2, title2.to - this.start);
             if (titleEnd > 0) {
-              this.nextStage(title);
+              this.nextStage(title2);
               end = titleEnd;
             }
           }
@@ -7369,13 +6281,13 @@ function finishLink(cx, content2, type, start, startPos) {
   content2.push(elt(Type.LinkMark, startPos - 1, startPos));
   if (next == 40) {
     let pos = cx.skipSpace(startPos + 1);
-    let dest = parseURL(text, pos - cx.offset, cx.offset), title;
+    let dest = parseURL(text, pos - cx.offset, cx.offset), title2;
     if (dest) {
       pos = cx.skipSpace(dest.to);
       if (pos != dest.to) {
-        title = parseLinkTitle(text, pos - cx.offset, cx.offset);
-        if (title)
-          pos = cx.skipSpace(title.to);
+        title2 = parseLinkTitle(text, pos - cx.offset, cx.offset);
+        if (title2)
+          pos = cx.skipSpace(title2.to);
       }
     }
     if (cx.char(pos) == 41) {
@@ -7383,8 +6295,8 @@ function finishLink(cx, content2, type, start, startPos) {
       endPos = pos + 1;
       if (dest)
         content2.push(dest);
-      if (title)
-        content2.push(title);
+      if (title2)
+        content2.push(title2);
       content2.push(elt(Type.LinkMark, pos, endPos));
     }
   } else if (next == 91) {
@@ -7965,6 +6877,795 @@ var Emoji = {
   }]
 };
 
+// node_modules/entities/dist/esm/generated/decode-data-html.js
+var htmlDecodeTree = /* @__PURE__ */ new Uint16Array(
+  // prettier-ignore
+  /* @__PURE__ */ '\u1D41<\xD5\u0131\u028A\u049D\u057B\u05D0\u0675\u06DE\u07A2\u07D6\u080F\u0A4A\u0A91\u0DA1\u0E6D\u0F09\u0F26\u10CA\u1228\u12E1\u1415\u149D\u14C3\u14DF\u1525\0\0\0\0\0\0\u156B\u16CD\u198D\u1C12\u1DDD\u1F7E\u2060\u21B0\u228D\u23C0\u23FB\u2442\u2824\u2912\u2D08\u2E48\u2FCE\u3016\u32BA\u3639\u37AC\u38FE\u3A28\u3A71\u3AE0\u3B2E\u0800EMabcfglmnoprstu\\bfms\x7F\x84\x8B\x90\x95\x98\xA6\xB3\xB9\xC8\xCFlig\u803B\xC6\u40C6P\u803B&\u4026cute\u803B\xC1\u40C1reve;\u4102\u0100iyx}rc\u803B\xC2\u40C2;\u4410r;\uC000\u{1D504}rave\u803B\xC0\u40C0pha;\u4391acr;\u4100d;\u6A53\u0100gp\x9D\xA1on;\u4104f;\uC000\u{1D538}plyFunction;\u6061ing\u803B\xC5\u40C5\u0100cs\xBE\xC3r;\uC000\u{1D49C}ign;\u6254ilde\u803B\xC3\u40C3ml\u803B\xC4\u40C4\u0400aceforsu\xE5\xFB\xFE\u0117\u011C\u0122\u0127\u012A\u0100cr\xEA\xF2kslash;\u6216\u0176\xF6\xF8;\u6AE7ed;\u6306y;\u4411\u0180crt\u0105\u010B\u0114ause;\u6235noullis;\u612Ca;\u4392r;\uC000\u{1D505}pf;\uC000\u{1D539}eve;\u42D8c\xF2\u0113mpeq;\u624E\u0700HOacdefhilorsu\u014D\u0151\u0156\u0180\u019E\u01A2\u01B5\u01B7\u01BA\u01DC\u0215\u0273\u0278\u027Ecy;\u4427PY\u803B\xA9\u40A9\u0180cpy\u015D\u0162\u017Aute;\u4106\u0100;i\u0167\u0168\u62D2talDifferentialD;\u6145leys;\u612D\u0200aeio\u0189\u018E\u0194\u0198ron;\u410Cdil\u803B\xC7\u40C7rc;\u4108nint;\u6230ot;\u410A\u0100dn\u01A7\u01ADilla;\u40B8terDot;\u40B7\xF2\u017Fi;\u43A7rcle\u0200DMPT\u01C7\u01CB\u01D1\u01D6ot;\u6299inus;\u6296lus;\u6295imes;\u6297o\u0100cs\u01E2\u01F8kwiseContourIntegral;\u6232eCurly\u0100DQ\u0203\u020FoubleQuote;\u601Duote;\u6019\u0200lnpu\u021E\u0228\u0247\u0255on\u0100;e\u0225\u0226\u6237;\u6A74\u0180git\u022F\u0236\u023Aruent;\u6261nt;\u622FourIntegral;\u622E\u0100fr\u024C\u024E;\u6102oduct;\u6210nterClockwiseContourIntegral;\u6233oss;\u6A2Fcr;\uC000\u{1D49E}p\u0100;C\u0284\u0285\u62D3ap;\u624D\u0580DJSZacefios\u02A0\u02AC\u02B0\u02B4\u02B8\u02CB\u02D7\u02E1\u02E6\u0333\u048D\u0100;o\u0179\u02A5trahd;\u6911cy;\u4402cy;\u4405cy;\u440F\u0180grs\u02BF\u02C4\u02C7ger;\u6021r;\u61A1hv;\u6AE4\u0100ay\u02D0\u02D5ron;\u410E;\u4414l\u0100;t\u02DD\u02DE\u6207a;\u4394r;\uC000\u{1D507}\u0100af\u02EB\u0327\u0100cm\u02F0\u0322ritical\u0200ADGT\u0300\u0306\u0316\u031Ccute;\u40B4o\u0174\u030B\u030D;\u42D9bleAcute;\u42DDrave;\u4060ilde;\u42DCond;\u62C4ferentialD;\u6146\u0470\u033D\0\0\0\u0342\u0354\0\u0405f;\uC000\u{1D53B}\u0180;DE\u0348\u0349\u034D\u40A8ot;\u60DCqual;\u6250ble\u0300CDLRUV\u0363\u0372\u0382\u03CF\u03E2\u03F8ontourIntegra\xEC\u0239o\u0274\u0379\0\0\u037B\xBB\u0349nArrow;\u61D3\u0100eo\u0387\u03A4ft\u0180ART\u0390\u0396\u03A1rrow;\u61D0ightArrow;\u61D4e\xE5\u02CAng\u0100LR\u03AB\u03C4eft\u0100AR\u03B3\u03B9rrow;\u67F8ightArrow;\u67FAightArrow;\u67F9ight\u0100AT\u03D8\u03DErrow;\u61D2ee;\u62A8p\u0241\u03E9\0\0\u03EFrrow;\u61D1ownArrow;\u61D5erticalBar;\u6225n\u0300ABLRTa\u0412\u042A\u0430\u045E\u047F\u037Crrow\u0180;BU\u041D\u041E\u0422\u6193ar;\u6913pArrow;\u61F5reve;\u4311eft\u02D2\u043A\0\u0446\0\u0450ightVector;\u6950eeVector;\u695Eector\u0100;B\u0459\u045A\u61BDar;\u6956ight\u01D4\u0467\0\u0471eeVector;\u695Fector\u0100;B\u047A\u047B\u61C1ar;\u6957ee\u0100;A\u0486\u0487\u62A4rrow;\u61A7\u0100ct\u0492\u0497r;\uC000\u{1D49F}rok;\u4110\u0800NTacdfglmopqstux\u04BD\u04C0\u04C4\u04CB\u04DE\u04E2\u04E7\u04EE\u04F5\u0521\u052F\u0536\u0552\u055D\u0560\u0565G;\u414AH\u803B\xD0\u40D0cute\u803B\xC9\u40C9\u0180aiy\u04D2\u04D7\u04DCron;\u411Arc\u803B\xCA\u40CA;\u442Dot;\u4116r;\uC000\u{1D508}rave\u803B\xC8\u40C8ement;\u6208\u0100ap\u04FA\u04FEcr;\u4112ty\u0253\u0506\0\0\u0512mallSquare;\u65FBerySmallSquare;\u65AB\u0100gp\u0526\u052Aon;\u4118f;\uC000\u{1D53C}silon;\u4395u\u0100ai\u053C\u0549l\u0100;T\u0542\u0543\u6A75ilde;\u6242librium;\u61CC\u0100ci\u0557\u055Ar;\u6130m;\u6A73a;\u4397ml\u803B\xCB\u40CB\u0100ip\u056A\u056Fsts;\u6203onentialE;\u6147\u0280cfios\u0585\u0588\u058D\u05B2\u05CCy;\u4424r;\uC000\u{1D509}lled\u0253\u0597\0\0\u05A3mallSquare;\u65FCerySmallSquare;\u65AA\u0370\u05BA\0\u05BF\0\0\u05C4f;\uC000\u{1D53D}All;\u6200riertrf;\u6131c\xF2\u05CB\u0600JTabcdfgorst\u05E8\u05EC\u05EF\u05FA\u0600\u0612\u0616\u061B\u061D\u0623\u066C\u0672cy;\u4403\u803B>\u403Emma\u0100;d\u05F7\u05F8\u4393;\u43DCreve;\u411E\u0180eiy\u0607\u060C\u0610dil;\u4122rc;\u411C;\u4413ot;\u4120r;\uC000\u{1D50A};\u62D9pf;\uC000\u{1D53E}eater\u0300EFGLST\u0635\u0644\u064E\u0656\u065B\u0666qual\u0100;L\u063E\u063F\u6265ess;\u62DBullEqual;\u6267reater;\u6AA2ess;\u6277lantEqual;\u6A7Eilde;\u6273cr;\uC000\u{1D4A2};\u626B\u0400Aacfiosu\u0685\u068B\u0696\u069B\u069E\u06AA\u06BE\u06CARDcy;\u442A\u0100ct\u0690\u0694ek;\u42C7;\u405Eirc;\u4124r;\u610ClbertSpace;\u610B\u01F0\u06AF\0\u06B2f;\u610DizontalLine;\u6500\u0100ct\u06C3\u06C5\xF2\u06A9rok;\u4126mp\u0144\u06D0\u06D8ownHum\xF0\u012Fqual;\u624F\u0700EJOacdfgmnostu\u06FA\u06FE\u0703\u0707\u070E\u071A\u071E\u0721\u0728\u0744\u0778\u078B\u078F\u0795cy;\u4415lig;\u4132cy;\u4401cute\u803B\xCD\u40CD\u0100iy\u0713\u0718rc\u803B\xCE\u40CE;\u4418ot;\u4130r;\u6111rave\u803B\xCC\u40CC\u0180;ap\u0720\u072F\u073F\u0100cg\u0734\u0737r;\u412AinaryI;\u6148lie\xF3\u03DD\u01F4\u0749\0\u0762\u0100;e\u074D\u074E\u622C\u0100gr\u0753\u0758ral;\u622Bsection;\u62C2isible\u0100CT\u076C\u0772omma;\u6063imes;\u6062\u0180gpt\u077F\u0783\u0788on;\u412Ef;\uC000\u{1D540}a;\u4399cr;\u6110ilde;\u4128\u01EB\u079A\0\u079Ecy;\u4406l\u803B\xCF\u40CF\u0280cfosu\u07AC\u07B7\u07BC\u07C2\u07D0\u0100iy\u07B1\u07B5rc;\u4134;\u4419r;\uC000\u{1D50D}pf;\uC000\u{1D541}\u01E3\u07C7\0\u07CCr;\uC000\u{1D4A5}rcy;\u4408kcy;\u4404\u0380HJacfos\u07E4\u07E8\u07EC\u07F1\u07FD\u0802\u0808cy;\u4425cy;\u440Cppa;\u439A\u0100ey\u07F6\u07FBdil;\u4136;\u441Ar;\uC000\u{1D50E}pf;\uC000\u{1D542}cr;\uC000\u{1D4A6}\u0580JTaceflmost\u0825\u0829\u082C\u0850\u0863\u09B3\u09B8\u09C7\u09CD\u0A37\u0A47cy;\u4409\u803B<\u403C\u0280cmnpr\u0837\u083C\u0841\u0844\u084Dute;\u4139bda;\u439Bg;\u67EAlacetrf;\u6112r;\u619E\u0180aey\u0857\u085C\u0861ron;\u413Ddil;\u413B;\u441B\u0100fs\u0868\u0970t\u0500ACDFRTUVar\u087E\u08A9\u08B1\u08E0\u08E6\u08FC\u092F\u095B\u0390\u096A\u0100nr\u0883\u088FgleBracket;\u67E8row\u0180;BR\u0899\u089A\u089E\u6190ar;\u61E4ightArrow;\u61C6eiling;\u6308o\u01F5\u08B7\0\u08C3bleBracket;\u67E6n\u01D4\u08C8\0\u08D2eeVector;\u6961ector\u0100;B\u08DB\u08DC\u61C3ar;\u6959loor;\u630Aight\u0100AV\u08EF\u08F5rrow;\u6194ector;\u694E\u0100er\u0901\u0917e\u0180;AV\u0909\u090A\u0910\u62A3rrow;\u61A4ector;\u695Aiangle\u0180;BE\u0924\u0925\u0929\u62B2ar;\u69CFqual;\u62B4p\u0180DTV\u0937\u0942\u094CownVector;\u6951eeVector;\u6960ector\u0100;B\u0956\u0957\u61BFar;\u6958ector\u0100;B\u0965\u0966\u61BCar;\u6952ight\xE1\u039Cs\u0300EFGLST\u097E\u098B\u0995\u099D\u09A2\u09ADqualGreater;\u62DAullEqual;\u6266reater;\u6276ess;\u6AA1lantEqual;\u6A7Dilde;\u6272r;\uC000\u{1D50F}\u0100;e\u09BD\u09BE\u62D8ftarrow;\u61DAidot;\u413F\u0180npw\u09D4\u0A16\u0A1Bg\u0200LRlr\u09DE\u09F7\u0A02\u0A10eft\u0100AR\u09E6\u09ECrrow;\u67F5ightArrow;\u67F7ightArrow;\u67F6eft\u0100ar\u03B3\u0A0Aight\xE1\u03BFight\xE1\u03CAf;\uC000\u{1D543}er\u0100LR\u0A22\u0A2CeftArrow;\u6199ightArrow;\u6198\u0180cht\u0A3E\u0A40\u0A42\xF2\u084C;\u61B0rok;\u4141;\u626A\u0400acefiosu\u0A5A\u0A5D\u0A60\u0A77\u0A7C\u0A85\u0A8B\u0A8Ep;\u6905y;\u441C\u0100dl\u0A65\u0A6FiumSpace;\u605Flintrf;\u6133r;\uC000\u{1D510}nusPlus;\u6213pf;\uC000\u{1D544}c\xF2\u0A76;\u439C\u0480Jacefostu\u0AA3\u0AA7\u0AAD\u0AC0\u0B14\u0B19\u0D91\u0D97\u0D9Ecy;\u440Acute;\u4143\u0180aey\u0AB4\u0AB9\u0ABEron;\u4147dil;\u4145;\u441D\u0180gsw\u0AC7\u0AF0\u0B0Eative\u0180MTV\u0AD3\u0ADF\u0AE8ediumSpace;\u600Bhi\u0100cn\u0AE6\u0AD8\xEB\u0AD9eryThi\xEE\u0AD9ted\u0100GL\u0AF8\u0B06reaterGreate\xF2\u0673essLes\xF3\u0A48Line;\u400Ar;\uC000\u{1D511}\u0200Bnpt\u0B22\u0B28\u0B37\u0B3Areak;\u6060BreakingSpace;\u40A0f;\u6115\u0680;CDEGHLNPRSTV\u0B55\u0B56\u0B6A\u0B7C\u0BA1\u0BEB\u0C04\u0C5E\u0C84\u0CA6\u0CD8\u0D61\u0D85\u6AEC\u0100ou\u0B5B\u0B64ngruent;\u6262pCap;\u626DoubleVerticalBar;\u6226\u0180lqx\u0B83\u0B8A\u0B9Bement;\u6209ual\u0100;T\u0B92\u0B93\u6260ilde;\uC000\u2242\u0338ists;\u6204reater\u0380;EFGLST\u0BB6\u0BB7\u0BBD\u0BC9\u0BD3\u0BD8\u0BE5\u626Fqual;\u6271ullEqual;\uC000\u2267\u0338reater;\uC000\u226B\u0338ess;\u6279lantEqual;\uC000\u2A7E\u0338ilde;\u6275ump\u0144\u0BF2\u0BFDownHump;\uC000\u224E\u0338qual;\uC000\u224F\u0338e\u0100fs\u0C0A\u0C27tTriangle\u0180;BE\u0C1A\u0C1B\u0C21\u62EAar;\uC000\u29CF\u0338qual;\u62ECs\u0300;EGLST\u0C35\u0C36\u0C3C\u0C44\u0C4B\u0C58\u626Equal;\u6270reater;\u6278ess;\uC000\u226A\u0338lantEqual;\uC000\u2A7D\u0338ilde;\u6274ested\u0100GL\u0C68\u0C79reaterGreater;\uC000\u2AA2\u0338essLess;\uC000\u2AA1\u0338recedes\u0180;ES\u0C92\u0C93\u0C9B\u6280qual;\uC000\u2AAF\u0338lantEqual;\u62E0\u0100ei\u0CAB\u0CB9verseElement;\u620CghtTriangle\u0180;BE\u0CCB\u0CCC\u0CD2\u62EBar;\uC000\u29D0\u0338qual;\u62ED\u0100qu\u0CDD\u0D0CuareSu\u0100bp\u0CE8\u0CF9set\u0100;E\u0CF0\u0CF3\uC000\u228F\u0338qual;\u62E2erset\u0100;E\u0D03\u0D06\uC000\u2290\u0338qual;\u62E3\u0180bcp\u0D13\u0D24\u0D4Eset\u0100;E\u0D1B\u0D1E\uC000\u2282\u20D2qual;\u6288ceeds\u0200;EST\u0D32\u0D33\u0D3B\u0D46\u6281qual;\uC000\u2AB0\u0338lantEqual;\u62E1ilde;\uC000\u227F\u0338erset\u0100;E\u0D58\u0D5B\uC000\u2283\u20D2qual;\u6289ilde\u0200;EFT\u0D6E\u0D6F\u0D75\u0D7F\u6241qual;\u6244ullEqual;\u6247ilde;\u6249erticalBar;\u6224cr;\uC000\u{1D4A9}ilde\u803B\xD1\u40D1;\u439D\u0700Eacdfgmoprstuv\u0DBD\u0DC2\u0DC9\u0DD5\u0DDB\u0DE0\u0DE7\u0DFC\u0E02\u0E20\u0E22\u0E32\u0E3F\u0E44lig;\u4152cute\u803B\xD3\u40D3\u0100iy\u0DCE\u0DD3rc\u803B\xD4\u40D4;\u441Eblac;\u4150r;\uC000\u{1D512}rave\u803B\xD2\u40D2\u0180aei\u0DEE\u0DF2\u0DF6cr;\u414Cga;\u43A9cron;\u439Fpf;\uC000\u{1D546}enCurly\u0100DQ\u0E0E\u0E1AoubleQuote;\u601Cuote;\u6018;\u6A54\u0100cl\u0E27\u0E2Cr;\uC000\u{1D4AA}ash\u803B\xD8\u40D8i\u016C\u0E37\u0E3Cde\u803B\xD5\u40D5es;\u6A37ml\u803B\xD6\u40D6er\u0100BP\u0E4B\u0E60\u0100ar\u0E50\u0E53r;\u603Eac\u0100ek\u0E5A\u0E5C;\u63DEet;\u63B4arenthesis;\u63DC\u0480acfhilors\u0E7F\u0E87\u0E8A\u0E8F\u0E92\u0E94\u0E9D\u0EB0\u0EFCrtialD;\u6202y;\u441Fr;\uC000\u{1D513}i;\u43A6;\u43A0usMinus;\u40B1\u0100ip\u0EA2\u0EADncareplan\xE5\u069Df;\u6119\u0200;eio\u0EB9\u0EBA\u0EE0\u0EE4\u6ABBcedes\u0200;EST\u0EC8\u0EC9\u0ECF\u0EDA\u627Aqual;\u6AAFlantEqual;\u627Cilde;\u627Eme;\u6033\u0100dp\u0EE9\u0EEEuct;\u620Fortion\u0100;a\u0225\u0EF9l;\u621D\u0100ci\u0F01\u0F06r;\uC000\u{1D4AB};\u43A8\u0200Ufos\u0F11\u0F16\u0F1B\u0F1FOT\u803B"\u4022r;\uC000\u{1D514}pf;\u611Acr;\uC000\u{1D4AC}\u0600BEacefhiorsu\u0F3E\u0F43\u0F47\u0F60\u0F73\u0FA7\u0FAA\u0FAD\u1096\u10A9\u10B4\u10BEarr;\u6910G\u803B\xAE\u40AE\u0180cnr\u0F4E\u0F53\u0F56ute;\u4154g;\u67EBr\u0100;t\u0F5C\u0F5D\u61A0l;\u6916\u0180aey\u0F67\u0F6C\u0F71ron;\u4158dil;\u4156;\u4420\u0100;v\u0F78\u0F79\u611Cerse\u0100EU\u0F82\u0F99\u0100lq\u0F87\u0F8Eement;\u620Builibrium;\u61CBpEquilibrium;\u696Fr\xBB\u0F79o;\u43A1ght\u0400ACDFTUVa\u0FC1\u0FEB\u0FF3\u1022\u1028\u105B\u1087\u03D8\u0100nr\u0FC6\u0FD2gleBracket;\u67E9row\u0180;BL\u0FDC\u0FDD\u0FE1\u6192ar;\u61E5eftArrow;\u61C4eiling;\u6309o\u01F5\u0FF9\0\u1005bleBracket;\u67E7n\u01D4\u100A\0\u1014eeVector;\u695Dector\u0100;B\u101D\u101E\u61C2ar;\u6955loor;\u630B\u0100er\u102D\u1043e\u0180;AV\u1035\u1036\u103C\u62A2rrow;\u61A6ector;\u695Biangle\u0180;BE\u1050\u1051\u1055\u62B3ar;\u69D0qual;\u62B5p\u0180DTV\u1063\u106E\u1078ownVector;\u694FeeVector;\u695Cector\u0100;B\u1082\u1083\u61BEar;\u6954ector\u0100;B\u1091\u1092\u61C0ar;\u6953\u0100pu\u109B\u109Ef;\u611DndImplies;\u6970ightarrow;\u61DB\u0100ch\u10B9\u10BCr;\u611B;\u61B1leDelayed;\u69F4\u0680HOacfhimoqstu\u10E4\u10F1\u10F7\u10FD\u1119\u111E\u1151\u1156\u1161\u1167\u11B5\u11BB\u11BF\u0100Cc\u10E9\u10EEHcy;\u4429y;\u4428FTcy;\u442Ccute;\u415A\u0280;aeiy\u1108\u1109\u110E\u1113\u1117\u6ABCron;\u4160dil;\u415Erc;\u415C;\u4421r;\uC000\u{1D516}ort\u0200DLRU\u112A\u1134\u113E\u1149ownArrow\xBB\u041EeftArrow\xBB\u089AightArrow\xBB\u0FDDpArrow;\u6191gma;\u43A3allCircle;\u6218pf;\uC000\u{1D54A}\u0272\u116D\0\0\u1170t;\u621Aare\u0200;ISU\u117B\u117C\u1189\u11AF\u65A1ntersection;\u6293u\u0100bp\u118F\u119Eset\u0100;E\u1197\u1198\u628Fqual;\u6291erset\u0100;E\u11A8\u11A9\u6290qual;\u6292nion;\u6294cr;\uC000\u{1D4AE}ar;\u62C6\u0200bcmp\u11C8\u11DB\u1209\u120B\u0100;s\u11CD\u11CE\u62D0et\u0100;E\u11CD\u11D5qual;\u6286\u0100ch\u11E0\u1205eeds\u0200;EST\u11ED\u11EE\u11F4\u11FF\u627Bqual;\u6AB0lantEqual;\u627Dilde;\u627FTh\xE1\u0F8C;\u6211\u0180;es\u1212\u1213\u1223\u62D1rset\u0100;E\u121C\u121D\u6283qual;\u6287et\xBB\u1213\u0580HRSacfhiors\u123E\u1244\u1249\u1255\u125E\u1271\u1276\u129F\u12C2\u12C8\u12D1ORN\u803B\xDE\u40DEADE;\u6122\u0100Hc\u124E\u1252cy;\u440By;\u4426\u0100bu\u125A\u125C;\u4009;\u43A4\u0180aey\u1265\u126A\u126Fron;\u4164dil;\u4162;\u4422r;\uC000\u{1D517}\u0100ei\u127B\u1289\u01F2\u1280\0\u1287efore;\u6234a;\u4398\u0100cn\u128E\u1298kSpace;\uC000\u205F\u200ASpace;\u6009lde\u0200;EFT\u12AB\u12AC\u12B2\u12BC\u623Cqual;\u6243ullEqual;\u6245ilde;\u6248pf;\uC000\u{1D54B}ipleDot;\u60DB\u0100ct\u12D6\u12DBr;\uC000\u{1D4AF}rok;\u4166\u0AE1\u12F7\u130E\u131A\u1326\0\u132C\u1331\0\0\0\0\0\u1338\u133D\u1377\u1385\0\u13FF\u1404\u140A\u1410\u0100cr\u12FB\u1301ute\u803B\xDA\u40DAr\u0100;o\u1307\u1308\u619Fcir;\u6949r\u01E3\u1313\0\u1316y;\u440Eve;\u416C\u0100iy\u131E\u1323rc\u803B\xDB\u40DB;\u4423blac;\u4170r;\uC000\u{1D518}rave\u803B\xD9\u40D9acr;\u416A\u0100di\u1341\u1369er\u0100BP\u1348\u135D\u0100ar\u134D\u1350r;\u405Fac\u0100ek\u1357\u1359;\u63DFet;\u63B5arenthesis;\u63DDon\u0100;P\u1370\u1371\u62C3lus;\u628E\u0100gp\u137B\u137Fon;\u4172f;\uC000\u{1D54C}\u0400ADETadps\u1395\u13AE\u13B8\u13C4\u03E8\u13D2\u13D7\u13F3rrow\u0180;BD\u1150\u13A0\u13A4ar;\u6912ownArrow;\u61C5ownArrow;\u6195quilibrium;\u696Eee\u0100;A\u13CB\u13CC\u62A5rrow;\u61A5own\xE1\u03F3er\u0100LR\u13DE\u13E8eftArrow;\u6196ightArrow;\u6197i\u0100;l\u13F9\u13FA\u43D2on;\u43A5ing;\u416Ecr;\uC000\u{1D4B0}ilde;\u4168ml\u803B\xDC\u40DC\u0480Dbcdefosv\u1427\u142C\u1430\u1433\u143E\u1485\u148A\u1490\u1496ash;\u62ABar;\u6AEBy;\u4412ash\u0100;l\u143B\u143C\u62A9;\u6AE6\u0100er\u1443\u1445;\u62C1\u0180bty\u144C\u1450\u147Aar;\u6016\u0100;i\u144F\u1455cal\u0200BLST\u1461\u1465\u146A\u1474ar;\u6223ine;\u407Ceparator;\u6758ilde;\u6240ThinSpace;\u600Ar;\uC000\u{1D519}pf;\uC000\u{1D54D}cr;\uC000\u{1D4B1}dash;\u62AA\u0280cefos\u14A7\u14AC\u14B1\u14B6\u14BCirc;\u4174dge;\u62C0r;\uC000\u{1D51A}pf;\uC000\u{1D54E}cr;\uC000\u{1D4B2}\u0200fios\u14CB\u14D0\u14D2\u14D8r;\uC000\u{1D51B};\u439Epf;\uC000\u{1D54F}cr;\uC000\u{1D4B3}\u0480AIUacfosu\u14F1\u14F5\u14F9\u14FD\u1504\u150F\u1514\u151A\u1520cy;\u442Fcy;\u4407cy;\u442Ecute\u803B\xDD\u40DD\u0100iy\u1509\u150Drc;\u4176;\u442Br;\uC000\u{1D51C}pf;\uC000\u{1D550}cr;\uC000\u{1D4B4}ml;\u4178\u0400Hacdefos\u1535\u1539\u153F\u154B\u154F\u155D\u1560\u1564cy;\u4416cute;\u4179\u0100ay\u1544\u1549ron;\u417D;\u4417ot;\u417B\u01F2\u1554\0\u155BoWidt\xE8\u0AD9a;\u4396r;\u6128pf;\u6124cr;\uC000\u{1D4B5}\u0BE1\u1583\u158A\u1590\0\u15B0\u15B6\u15BF\0\0\0\0\u15C6\u15DB\u15EB\u165F\u166D\0\u1695\u169B\u16B2\u16B9\0\u16BEcute\u803B\xE1\u40E1reve;\u4103\u0300;Ediuy\u159C\u159D\u15A1\u15A3\u15A8\u15AD\u623E;\uC000\u223E\u0333;\u623Frc\u803B\xE2\u40E2te\u80BB\xB4\u0306;\u4430lig\u803B\xE6\u40E6\u0100;r\xB2\u15BA;\uC000\u{1D51E}rave\u803B\xE0\u40E0\u0100ep\u15CA\u15D6\u0100fp\u15CF\u15D4sym;\u6135\xE8\u15D3ha;\u43B1\u0100ap\u15DFc\u0100cl\u15E4\u15E7r;\u4101g;\u6A3F\u0264\u15F0\0\0\u160A\u0280;adsv\u15FA\u15FB\u15FF\u1601\u1607\u6227nd;\u6A55;\u6A5Clope;\u6A58;\u6A5A\u0380;elmrsz\u1618\u1619\u161B\u161E\u163F\u164F\u1659\u6220;\u69A4e\xBB\u1619sd\u0100;a\u1625\u1626\u6221\u0461\u1630\u1632\u1634\u1636\u1638\u163A\u163C\u163E;\u69A8;\u69A9;\u69AA;\u69AB;\u69AC;\u69AD;\u69AE;\u69AFt\u0100;v\u1645\u1646\u621Fb\u0100;d\u164C\u164D\u62BE;\u699D\u0100pt\u1654\u1657h;\u6222\xBB\xB9arr;\u637C\u0100gp\u1663\u1667on;\u4105f;\uC000\u{1D552}\u0380;Eaeiop\u12C1\u167B\u167D\u1682\u1684\u1687\u168A;\u6A70cir;\u6A6F;\u624Ad;\u624Bs;\u4027rox\u0100;e\u12C1\u1692\xF1\u1683ing\u803B\xE5\u40E5\u0180cty\u16A1\u16A6\u16A8r;\uC000\u{1D4B6};\u402Amp\u0100;e\u12C1\u16AF\xF1\u0288ilde\u803B\xE3\u40E3ml\u803B\xE4\u40E4\u0100ci\u16C2\u16C8onin\xF4\u0272nt;\u6A11\u0800Nabcdefiklnoprsu\u16ED\u16F1\u1730\u173C\u1743\u1748\u1778\u177D\u17E0\u17E6\u1839\u1850\u170D\u193D\u1948\u1970ot;\u6AED\u0100cr\u16F6\u171Ek\u0200ceps\u1700\u1705\u170D\u1713ong;\u624Cpsilon;\u43F6rime;\u6035im\u0100;e\u171A\u171B\u623Dq;\u62CD\u0176\u1722\u1726ee;\u62BDed\u0100;g\u172C\u172D\u6305e\xBB\u172Drk\u0100;t\u135C\u1737brk;\u63B6\u0100oy\u1701\u1741;\u4431quo;\u601E\u0280cmprt\u1753\u175B\u1761\u1764\u1768aus\u0100;e\u010A\u0109ptyv;\u69B0s\xE9\u170Cno\xF5\u0113\u0180ahw\u176F\u1771\u1773;\u43B2;\u6136een;\u626Cr;\uC000\u{1D51F}g\u0380costuvw\u178D\u179D\u17B3\u17C1\u17D5\u17DB\u17DE\u0180aiu\u1794\u1796\u179A\xF0\u0760rc;\u65EFp\xBB\u1371\u0180dpt\u17A4\u17A8\u17ADot;\u6A00lus;\u6A01imes;\u6A02\u0271\u17B9\0\0\u17BEcup;\u6A06ar;\u6605riangle\u0100du\u17CD\u17D2own;\u65BDp;\u65B3plus;\u6A04e\xE5\u1444\xE5\u14ADarow;\u690D\u0180ako\u17ED\u1826\u1835\u0100cn\u17F2\u1823k\u0180lst\u17FA\u05AB\u1802ozenge;\u69EBriangle\u0200;dlr\u1812\u1813\u1818\u181D\u65B4own;\u65BEeft;\u65C2ight;\u65B8k;\u6423\u01B1\u182B\0\u1833\u01B2\u182F\0\u1831;\u6592;\u65914;\u6593ck;\u6588\u0100eo\u183E\u184D\u0100;q\u1843\u1846\uC000=\u20E5uiv;\uC000\u2261\u20E5t;\u6310\u0200ptwx\u1859\u185E\u1867\u186Cf;\uC000\u{1D553}\u0100;t\u13CB\u1863om\xBB\u13CCtie;\u62C8\u0600DHUVbdhmptuv\u1885\u1896\u18AA\u18BB\u18D7\u18DB\u18EC\u18FF\u1905\u190A\u1910\u1921\u0200LRlr\u188E\u1890\u1892\u1894;\u6557;\u6554;\u6556;\u6553\u0280;DUdu\u18A1\u18A2\u18A4\u18A6\u18A8\u6550;\u6566;\u6569;\u6564;\u6567\u0200LRlr\u18B3\u18B5\u18B7\u18B9;\u655D;\u655A;\u655C;\u6559\u0380;HLRhlr\u18CA\u18CB\u18CD\u18CF\u18D1\u18D3\u18D5\u6551;\u656C;\u6563;\u6560;\u656B;\u6562;\u655Fox;\u69C9\u0200LRlr\u18E4\u18E6\u18E8\u18EA;\u6555;\u6552;\u6510;\u650C\u0280;DUdu\u06BD\u18F7\u18F9\u18FB\u18FD;\u6565;\u6568;\u652C;\u6534inus;\u629Flus;\u629Eimes;\u62A0\u0200LRlr\u1919\u191B\u191D\u191F;\u655B;\u6558;\u6518;\u6514\u0380;HLRhlr\u1930\u1931\u1933\u1935\u1937\u1939\u193B\u6502;\u656A;\u6561;\u655E;\u653C;\u6524;\u651C\u0100ev\u0123\u1942bar\u803B\xA6\u40A6\u0200ceio\u1951\u1956\u195A\u1960r;\uC000\u{1D4B7}mi;\u604Fm\u0100;e\u171A\u171Cl\u0180;bh\u1968\u1969\u196B\u405C;\u69C5sub;\u67C8\u016C\u1974\u197El\u0100;e\u1979\u197A\u6022t\xBB\u197Ap\u0180;Ee\u012F\u1985\u1987;\u6AAE\u0100;q\u06DC\u06DB\u0CE1\u19A7\0\u19E8\u1A11\u1A15\u1A32\0\u1A37\u1A50\0\0\u1AB4\0\0\u1AC1\0\0\u1B21\u1B2E\u1B4D\u1B52\0\u1BFD\0\u1C0C\u0180cpr\u19AD\u19B2\u19DDute;\u4107\u0300;abcds\u19BF\u19C0\u19C4\u19CA\u19D5\u19D9\u6229nd;\u6A44rcup;\u6A49\u0100au\u19CF\u19D2p;\u6A4Bp;\u6A47ot;\u6A40;\uC000\u2229\uFE00\u0100eo\u19E2\u19E5t;\u6041\xEE\u0693\u0200aeiu\u19F0\u19FB\u1A01\u1A05\u01F0\u19F5\0\u19F8s;\u6A4Don;\u410Ddil\u803B\xE7\u40E7rc;\u4109ps\u0100;s\u1A0C\u1A0D\u6A4Cm;\u6A50ot;\u410B\u0180dmn\u1A1B\u1A20\u1A26il\u80BB\xB8\u01ADptyv;\u69B2t\u8100\xA2;e\u1A2D\u1A2E\u40A2r\xE4\u01B2r;\uC000\u{1D520}\u0180cei\u1A3D\u1A40\u1A4Dy;\u4447ck\u0100;m\u1A47\u1A48\u6713ark\xBB\u1A48;\u43C7r\u0380;Ecefms\u1A5F\u1A60\u1A62\u1A6B\u1AA4\u1AAA\u1AAE\u65CB;\u69C3\u0180;el\u1A69\u1A6A\u1A6D\u42C6q;\u6257e\u0261\u1A74\0\0\u1A88rrow\u0100lr\u1A7C\u1A81eft;\u61BAight;\u61BB\u0280RSacd\u1A92\u1A94\u1A96\u1A9A\u1A9F\xBB\u0F47;\u64C8st;\u629Birc;\u629Aash;\u629Dnint;\u6A10id;\u6AEFcir;\u69C2ubs\u0100;u\u1ABB\u1ABC\u6663it\xBB\u1ABC\u02EC\u1AC7\u1AD4\u1AFA\0\u1B0Aon\u0100;e\u1ACD\u1ACE\u403A\u0100;q\xC7\xC6\u026D\u1AD9\0\0\u1AE2a\u0100;t\u1ADE\u1ADF\u402C;\u4040\u0180;fl\u1AE8\u1AE9\u1AEB\u6201\xEE\u1160e\u0100mx\u1AF1\u1AF6ent\xBB\u1AE9e\xF3\u024D\u01E7\u1AFE\0\u1B07\u0100;d\u12BB\u1B02ot;\u6A6Dn\xF4\u0246\u0180fry\u1B10\u1B14\u1B17;\uC000\u{1D554}o\xE4\u0254\u8100\xA9;s\u0155\u1B1Dr;\u6117\u0100ao\u1B25\u1B29rr;\u61B5ss;\u6717\u0100cu\u1B32\u1B37r;\uC000\u{1D4B8}\u0100bp\u1B3C\u1B44\u0100;e\u1B41\u1B42\u6ACF;\u6AD1\u0100;e\u1B49\u1B4A\u6AD0;\u6AD2dot;\u62EF\u0380delprvw\u1B60\u1B6C\u1B77\u1B82\u1BAC\u1BD4\u1BF9arr\u0100lr\u1B68\u1B6A;\u6938;\u6935\u0270\u1B72\0\0\u1B75r;\u62DEc;\u62DFarr\u0100;p\u1B7F\u1B80\u61B6;\u693D\u0300;bcdos\u1B8F\u1B90\u1B96\u1BA1\u1BA5\u1BA8\u622Arcap;\u6A48\u0100au\u1B9B\u1B9Ep;\u6A46p;\u6A4Aot;\u628Dr;\u6A45;\uC000\u222A\uFE00\u0200alrv\u1BB5\u1BBF\u1BDE\u1BE3rr\u0100;m\u1BBC\u1BBD\u61B7;\u693Cy\u0180evw\u1BC7\u1BD4\u1BD8q\u0270\u1BCE\0\0\u1BD2re\xE3\u1B73u\xE3\u1B75ee;\u62CEedge;\u62CFen\u803B\xA4\u40A4earrow\u0100lr\u1BEE\u1BF3eft\xBB\u1B80ight\xBB\u1BBDe\xE4\u1BDD\u0100ci\u1C01\u1C07onin\xF4\u01F7nt;\u6231lcty;\u632D\u0980AHabcdefhijlorstuwz\u1C38\u1C3B\u1C3F\u1C5D\u1C69\u1C75\u1C8A\u1C9E\u1CAC\u1CB7\u1CFB\u1CFF\u1D0D\u1D7B\u1D91\u1DAB\u1DBB\u1DC6\u1DCDr\xF2\u0381ar;\u6965\u0200glrs\u1C48\u1C4D\u1C52\u1C54ger;\u6020eth;\u6138\xF2\u1133h\u0100;v\u1C5A\u1C5B\u6010\xBB\u090A\u016B\u1C61\u1C67arow;\u690Fa\xE3\u0315\u0100ay\u1C6E\u1C73ron;\u410F;\u4434\u0180;ao\u0332\u1C7C\u1C84\u0100gr\u02BF\u1C81r;\u61CAtseq;\u6A77\u0180glm\u1C91\u1C94\u1C98\u803B\xB0\u40B0ta;\u43B4ptyv;\u69B1\u0100ir\u1CA3\u1CA8sht;\u697F;\uC000\u{1D521}ar\u0100lr\u1CB3\u1CB5\xBB\u08DC\xBB\u101E\u0280aegsv\u1CC2\u0378\u1CD6\u1CDC\u1CE0m\u0180;os\u0326\u1CCA\u1CD4nd\u0100;s\u0326\u1CD1uit;\u6666amma;\u43DDin;\u62F2\u0180;io\u1CE7\u1CE8\u1CF8\u40F7de\u8100\xF7;o\u1CE7\u1CF0ntimes;\u62C7n\xF8\u1CF7cy;\u4452c\u026F\u1D06\0\0\u1D0Arn;\u631Eop;\u630D\u0280lptuw\u1D18\u1D1D\u1D22\u1D49\u1D55lar;\u4024f;\uC000\u{1D555}\u0280;emps\u030B\u1D2D\u1D37\u1D3D\u1D42q\u0100;d\u0352\u1D33ot;\u6251inus;\u6238lus;\u6214quare;\u62A1blebarwedg\xE5\xFAn\u0180adh\u112E\u1D5D\u1D67ownarrow\xF3\u1C83arpoon\u0100lr\u1D72\u1D76ef\xF4\u1CB4igh\xF4\u1CB6\u0162\u1D7F\u1D85karo\xF7\u0F42\u026F\u1D8A\0\0\u1D8Ern;\u631Fop;\u630C\u0180cot\u1D98\u1DA3\u1DA6\u0100ry\u1D9D\u1DA1;\uC000\u{1D4B9};\u4455l;\u69F6rok;\u4111\u0100dr\u1DB0\u1DB4ot;\u62F1i\u0100;f\u1DBA\u1816\u65BF\u0100ah\u1DC0\u1DC3r\xF2\u0429a\xF2\u0FA6angle;\u69A6\u0100ci\u1DD2\u1DD5y;\u445Fgrarr;\u67FF\u0900Dacdefglmnopqrstux\u1E01\u1E09\u1E19\u1E38\u0578\u1E3C\u1E49\u1E61\u1E7E\u1EA5\u1EAF\u1EBD\u1EE1\u1F2A\u1F37\u1F44\u1F4E\u1F5A\u0100Do\u1E06\u1D34o\xF4\u1C89\u0100cs\u1E0E\u1E14ute\u803B\xE9\u40E9ter;\u6A6E\u0200aioy\u1E22\u1E27\u1E31\u1E36ron;\u411Br\u0100;c\u1E2D\u1E2E\u6256\u803B\xEA\u40EAlon;\u6255;\u444Dot;\u4117\u0100Dr\u1E41\u1E45ot;\u6252;\uC000\u{1D522}\u0180;rs\u1E50\u1E51\u1E57\u6A9Aave\u803B\xE8\u40E8\u0100;d\u1E5C\u1E5D\u6A96ot;\u6A98\u0200;ils\u1E6A\u1E6B\u1E72\u1E74\u6A99nters;\u63E7;\u6113\u0100;d\u1E79\u1E7A\u6A95ot;\u6A97\u0180aps\u1E85\u1E89\u1E97cr;\u4113ty\u0180;sv\u1E92\u1E93\u1E95\u6205et\xBB\u1E93p\u01001;\u1E9D\u1EA4\u0133\u1EA1\u1EA3;\u6004;\u6005\u6003\u0100gs\u1EAA\u1EAC;\u414Bp;\u6002\u0100gp\u1EB4\u1EB8on;\u4119f;\uC000\u{1D556}\u0180als\u1EC4\u1ECE\u1ED2r\u0100;s\u1ECA\u1ECB\u62D5l;\u69E3us;\u6A71i\u0180;lv\u1EDA\u1EDB\u1EDF\u43B5on\xBB\u1EDB;\u43F5\u0200csuv\u1EEA\u1EF3\u1F0B\u1F23\u0100io\u1EEF\u1E31rc\xBB\u1E2E\u0269\u1EF9\0\0\u1EFB\xED\u0548ant\u0100gl\u1F02\u1F06tr\xBB\u1E5Dess\xBB\u1E7A\u0180aei\u1F12\u1F16\u1F1Als;\u403Dst;\u625Fv\u0100;D\u0235\u1F20D;\u6A78parsl;\u69E5\u0100Da\u1F2F\u1F33ot;\u6253rr;\u6971\u0180cdi\u1F3E\u1F41\u1EF8r;\u612Fo\xF4\u0352\u0100ah\u1F49\u1F4B;\u43B7\u803B\xF0\u40F0\u0100mr\u1F53\u1F57l\u803B\xEB\u40EBo;\u60AC\u0180cip\u1F61\u1F64\u1F67l;\u4021s\xF4\u056E\u0100eo\u1F6C\u1F74ctatio\xEE\u0559nential\xE5\u0579\u09E1\u1F92\0\u1F9E\0\u1FA1\u1FA7\0\0\u1FC6\u1FCC\0\u1FD3\0\u1FE6\u1FEA\u2000\0\u2008\u205Allingdotse\xF1\u1E44y;\u4444male;\u6640\u0180ilr\u1FAD\u1FB3\u1FC1lig;\u8000\uFB03\u0269\u1FB9\0\0\u1FBDg;\u8000\uFB00ig;\u8000\uFB04;\uC000\u{1D523}lig;\u8000\uFB01lig;\uC000fj\u0180alt\u1FD9\u1FDC\u1FE1t;\u666Dig;\u8000\uFB02ns;\u65B1of;\u4192\u01F0\u1FEE\0\u1FF3f;\uC000\u{1D557}\u0100ak\u05BF\u1FF7\u0100;v\u1FFC\u1FFD\u62D4;\u6AD9artint;\u6A0D\u0100ao\u200C\u2055\u0100cs\u2011\u2052\u03B1\u201A\u2030\u2038\u2045\u2048\0\u2050\u03B2\u2022\u2025\u2027\u202A\u202C\0\u202E\u803B\xBD\u40BD;\u6153\u803B\xBC\u40BC;\u6155;\u6159;\u615B\u01B3\u2034\0\u2036;\u6154;\u6156\u02B4\u203E\u2041\0\0\u2043\u803B\xBE\u40BE;\u6157;\u615C5;\u6158\u01B6\u204C\0\u204E;\u615A;\u615D8;\u615El;\u6044wn;\u6322cr;\uC000\u{1D4BB}\u0880Eabcdefgijlnorstv\u2082\u2089\u209F\u20A5\u20B0\u20B4\u20F0\u20F5\u20FA\u20FF\u2103\u2112\u2138\u0317\u213E\u2152\u219E\u0100;l\u064D\u2087;\u6A8C\u0180cmp\u2090\u2095\u209Dute;\u41F5ma\u0100;d\u209C\u1CDA\u43B3;\u6A86reve;\u411F\u0100iy\u20AA\u20AErc;\u411D;\u4433ot;\u4121\u0200;lqs\u063E\u0642\u20BD\u20C9\u0180;qs\u063E\u064C\u20C4lan\xF4\u0665\u0200;cdl\u0665\u20D2\u20D5\u20E5c;\u6AA9ot\u0100;o\u20DC\u20DD\u6A80\u0100;l\u20E2\u20E3\u6A82;\u6A84\u0100;e\u20EA\u20ED\uC000\u22DB\uFE00s;\u6A94r;\uC000\u{1D524}\u0100;g\u0673\u061Bmel;\u6137cy;\u4453\u0200;Eaj\u065A\u210C\u210E\u2110;\u6A92;\u6AA5;\u6AA4\u0200Eaes\u211B\u211D\u2129\u2134;\u6269p\u0100;p\u2123\u2124\u6A8Arox\xBB\u2124\u0100;q\u212E\u212F\u6A88\u0100;q\u212E\u211Bim;\u62E7pf;\uC000\u{1D558}\u0100ci\u2143\u2146r;\u610Am\u0180;el\u066B\u214E\u2150;\u6A8E;\u6A90\u8300>;cdlqr\u05EE\u2160\u216A\u216E\u2173\u2179\u0100ci\u2165\u2167;\u6AA7r;\u6A7Aot;\u62D7Par;\u6995uest;\u6A7C\u0280adels\u2184\u216A\u2190\u0656\u219B\u01F0\u2189\0\u218Epro\xF8\u209Er;\u6978q\u0100lq\u063F\u2196les\xF3\u2088i\xED\u066B\u0100en\u21A3\u21ADrtneqq;\uC000\u2269\uFE00\xC5\u21AA\u0500Aabcefkosy\u21C4\u21C7\u21F1\u21F5\u21FA\u2218\u221D\u222F\u2268\u227Dr\xF2\u03A0\u0200ilmr\u21D0\u21D4\u21D7\u21DBrs\xF0\u1484f\xBB\u2024il\xF4\u06A9\u0100dr\u21E0\u21E4cy;\u444A\u0180;cw\u08F4\u21EB\u21EFir;\u6948;\u61ADar;\u610Firc;\u4125\u0180alr\u2201\u220E\u2213rts\u0100;u\u2209\u220A\u6665it\xBB\u220Alip;\u6026con;\u62B9r;\uC000\u{1D525}s\u0100ew\u2223\u2229arow;\u6925arow;\u6926\u0280amopr\u223A\u223E\u2243\u225E\u2263rr;\u61FFtht;\u623Bk\u0100lr\u2249\u2253eftarrow;\u61A9ightarrow;\u61AAf;\uC000\u{1D559}bar;\u6015\u0180clt\u226F\u2274\u2278r;\uC000\u{1D4BD}as\xE8\u21F4rok;\u4127\u0100bp\u2282\u2287ull;\u6043hen\xBB\u1C5B\u0AE1\u22A3\0\u22AA\0\u22B8\u22C5\u22CE\0\u22D5\u22F3\0\0\u22F8\u2322\u2367\u2362\u237F\0\u2386\u23AA\u23B4cute\u803B\xED\u40ED\u0180;iy\u0771\u22B0\u22B5rc\u803B\xEE\u40EE;\u4438\u0100cx\u22BC\u22BFy;\u4435cl\u803B\xA1\u40A1\u0100fr\u039F\u22C9;\uC000\u{1D526}rave\u803B\xEC\u40EC\u0200;ino\u073E\u22DD\u22E9\u22EE\u0100in\u22E2\u22E6nt;\u6A0Ct;\u622Dfin;\u69DCta;\u6129lig;\u4133\u0180aop\u22FE\u231A\u231D\u0180cgt\u2305\u2308\u2317r;\u412B\u0180elp\u071F\u230F\u2313in\xE5\u078Ear\xF4\u0720h;\u4131f;\u62B7ed;\u41B5\u0280;cfot\u04F4\u232C\u2331\u233D\u2341are;\u6105in\u0100;t\u2338\u2339\u621Eie;\u69DDdo\xF4\u2319\u0280;celp\u0757\u234C\u2350\u235B\u2361al;\u62BA\u0100gr\u2355\u2359er\xF3\u1563\xE3\u234Darhk;\u6A17rod;\u6A3C\u0200cgpt\u236F\u2372\u2376\u237By;\u4451on;\u412Ff;\uC000\u{1D55A}a;\u43B9uest\u803B\xBF\u40BF\u0100ci\u238A\u238Fr;\uC000\u{1D4BE}n\u0280;Edsv\u04F4\u239B\u239D\u23A1\u04F3;\u62F9ot;\u62F5\u0100;v\u23A6\u23A7\u62F4;\u62F3\u0100;i\u0777\u23AElde;\u4129\u01EB\u23B8\0\u23BCcy;\u4456l\u803B\xEF\u40EF\u0300cfmosu\u23CC\u23D7\u23DC\u23E1\u23E7\u23F5\u0100iy\u23D1\u23D5rc;\u4135;\u4439r;\uC000\u{1D527}ath;\u4237pf;\uC000\u{1D55B}\u01E3\u23EC\0\u23F1r;\uC000\u{1D4BF}rcy;\u4458kcy;\u4454\u0400acfghjos\u240B\u2416\u2422\u2427\u242D\u2431\u2435\u243Bppa\u0100;v\u2413\u2414\u43BA;\u43F0\u0100ey\u241B\u2420dil;\u4137;\u443Ar;\uC000\u{1D528}reen;\u4138cy;\u4445cy;\u445Cpf;\uC000\u{1D55C}cr;\uC000\u{1D4C0}\u0B80ABEHabcdefghjlmnoprstuv\u2470\u2481\u2486\u248D\u2491\u250E\u253D\u255A\u2580\u264E\u265E\u2665\u2679\u267D\u269A\u26B2\u26D8\u275D\u2768\u278B\u27C0\u2801\u2812\u0180art\u2477\u247A\u247Cr\xF2\u09C6\xF2\u0395ail;\u691Barr;\u690E\u0100;g\u0994\u248B;\u6A8Bar;\u6962\u0963\u24A5\0\u24AA\0\u24B1\0\0\0\0\0\u24B5\u24BA\0\u24C6\u24C8\u24CD\0\u24F9ute;\u413Amptyv;\u69B4ra\xEE\u084Cbda;\u43BBg\u0180;dl\u088E\u24C1\u24C3;\u6991\xE5\u088E;\u6A85uo\u803B\xAB\u40ABr\u0400;bfhlpst\u0899\u24DE\u24E6\u24E9\u24EB\u24EE\u24F1\u24F5\u0100;f\u089D\u24E3s;\u691Fs;\u691D\xEB\u2252p;\u61ABl;\u6939im;\u6973l;\u61A2\u0180;ae\u24FF\u2500\u2504\u6AABil;\u6919\u0100;s\u2509\u250A\u6AAD;\uC000\u2AAD\uFE00\u0180abr\u2515\u2519\u251Drr;\u690Crk;\u6772\u0100ak\u2522\u252Cc\u0100ek\u2528\u252A;\u407B;\u405B\u0100es\u2531\u2533;\u698Bl\u0100du\u2539\u253B;\u698F;\u698D\u0200aeuy\u2546\u254B\u2556\u2558ron;\u413E\u0100di\u2550\u2554il;\u413C\xEC\u08B0\xE2\u2529;\u443B\u0200cqrs\u2563\u2566\u256D\u257Da;\u6936uo\u0100;r\u0E19\u1746\u0100du\u2572\u2577har;\u6967shar;\u694Bh;\u61B2\u0280;fgqs\u258B\u258C\u0989\u25F3\u25FF\u6264t\u0280ahlrt\u2598\u25A4\u25B7\u25C2\u25E8rrow\u0100;t\u0899\u25A1a\xE9\u24F6arpoon\u0100du\u25AF\u25B4own\xBB\u045Ap\xBB\u0966eftarrows;\u61C7ight\u0180ahs\u25CD\u25D6\u25DErrow\u0100;s\u08F4\u08A7arpoon\xF3\u0F98quigarro\xF7\u21F0hreetimes;\u62CB\u0180;qs\u258B\u0993\u25FAlan\xF4\u09AC\u0280;cdgs\u09AC\u260A\u260D\u261D\u2628c;\u6AA8ot\u0100;o\u2614\u2615\u6A7F\u0100;r\u261A\u261B\u6A81;\u6A83\u0100;e\u2622\u2625\uC000\u22DA\uFE00s;\u6A93\u0280adegs\u2633\u2639\u263D\u2649\u264Bppro\xF8\u24C6ot;\u62D6q\u0100gq\u2643\u2645\xF4\u0989gt\xF2\u248C\xF4\u099Bi\xED\u09B2\u0180ilr\u2655\u08E1\u265Asht;\u697C;\uC000\u{1D529}\u0100;E\u099C\u2663;\u6A91\u0161\u2669\u2676r\u0100du\u25B2\u266E\u0100;l\u0965\u2673;\u696Alk;\u6584cy;\u4459\u0280;acht\u0A48\u2688\u268B\u2691\u2696r\xF2\u25C1orne\xF2\u1D08ard;\u696Bri;\u65FA\u0100io\u269F\u26A4dot;\u4140ust\u0100;a\u26AC\u26AD\u63B0che\xBB\u26AD\u0200Eaes\u26BB\u26BD\u26C9\u26D4;\u6268p\u0100;p\u26C3\u26C4\u6A89rox\xBB\u26C4\u0100;q\u26CE\u26CF\u6A87\u0100;q\u26CE\u26BBim;\u62E6\u0400abnoptwz\u26E9\u26F4\u26F7\u271A\u272F\u2741\u2747\u2750\u0100nr\u26EE\u26F1g;\u67ECr;\u61FDr\xEB\u08C1g\u0180lmr\u26FF\u270D\u2714eft\u0100ar\u09E6\u2707ight\xE1\u09F2apsto;\u67FCight\xE1\u09FDparrow\u0100lr\u2725\u2729ef\xF4\u24EDight;\u61AC\u0180afl\u2736\u2739\u273Dr;\u6985;\uC000\u{1D55D}us;\u6A2Dimes;\u6A34\u0161\u274B\u274Fst;\u6217\xE1\u134E\u0180;ef\u2757\u2758\u1800\u65CAnge\xBB\u2758ar\u0100;l\u2764\u2765\u4028t;\u6993\u0280achmt\u2773\u2776\u277C\u2785\u2787r\xF2\u08A8orne\xF2\u1D8Car\u0100;d\u0F98\u2783;\u696D;\u600Eri;\u62BF\u0300achiqt\u2798\u279D\u0A40\u27A2\u27AE\u27BBquo;\u6039r;\uC000\u{1D4C1}m\u0180;eg\u09B2\u27AA\u27AC;\u6A8D;\u6A8F\u0100bu\u252A\u27B3o\u0100;r\u0E1F\u27B9;\u601Arok;\u4142\u8400<;cdhilqr\u082B\u27D2\u2639\u27DC\u27E0\u27E5\u27EA\u27F0\u0100ci\u27D7\u27D9;\u6AA6r;\u6A79re\xE5\u25F2mes;\u62C9arr;\u6976uest;\u6A7B\u0100Pi\u27F5\u27F9ar;\u6996\u0180;ef\u2800\u092D\u181B\u65C3r\u0100du\u2807\u280Dshar;\u694Ahar;\u6966\u0100en\u2817\u2821rtneqq;\uC000\u2268\uFE00\xC5\u281E\u0700Dacdefhilnopsu\u2840\u2845\u2882\u288E\u2893\u28A0\u28A5\u28A8\u28DA\u28E2\u28E4\u0A83\u28F3\u2902Dot;\u623A\u0200clpr\u284E\u2852\u2863\u287Dr\u803B\xAF\u40AF\u0100et\u2857\u2859;\u6642\u0100;e\u285E\u285F\u6720se\xBB\u285F\u0100;s\u103B\u2868to\u0200;dlu\u103B\u2873\u2877\u287Bow\xEE\u048Cef\xF4\u090F\xF0\u13D1ker;\u65AE\u0100oy\u2887\u288Cmma;\u6A29;\u443Cash;\u6014asuredangle\xBB\u1626r;\uC000\u{1D52A}o;\u6127\u0180cdn\u28AF\u28B4\u28C9ro\u803B\xB5\u40B5\u0200;acd\u1464\u28BD\u28C0\u28C4s\xF4\u16A7ir;\u6AF0ot\u80BB\xB7\u01B5us\u0180;bd\u28D2\u1903\u28D3\u6212\u0100;u\u1D3C\u28D8;\u6A2A\u0163\u28DE\u28E1p;\u6ADB\xF2\u2212\xF0\u0A81\u0100dp\u28E9\u28EEels;\u62A7f;\uC000\u{1D55E}\u0100ct\u28F8\u28FDr;\uC000\u{1D4C2}pos\xBB\u159D\u0180;lm\u2909\u290A\u290D\u43BCtimap;\u62B8\u0C00GLRVabcdefghijlmoprstuvw\u2942\u2953\u297E\u2989\u2998\u29DA\u29E9\u2A15\u2A1A\u2A58\u2A5D\u2A83\u2A95\u2AA4\u2AA8\u2B04\u2B07\u2B44\u2B7F\u2BAE\u2C34\u2C67\u2C7C\u2CE9\u0100gt\u2947\u294B;\uC000\u22D9\u0338\u0100;v\u2950\u0BCF\uC000\u226B\u20D2\u0180elt\u295A\u2972\u2976ft\u0100ar\u2961\u2967rrow;\u61CDightarrow;\u61CE;\uC000\u22D8\u0338\u0100;v\u297B\u0C47\uC000\u226A\u20D2ightarrow;\u61CF\u0100Dd\u298E\u2993ash;\u62AFash;\u62AE\u0280bcnpt\u29A3\u29A7\u29AC\u29B1\u29CCla\xBB\u02DEute;\u4144g;\uC000\u2220\u20D2\u0280;Eiop\u0D84\u29BC\u29C0\u29C5\u29C8;\uC000\u2A70\u0338d;\uC000\u224B\u0338s;\u4149ro\xF8\u0D84ur\u0100;a\u29D3\u29D4\u666El\u0100;s\u29D3\u0B38\u01F3\u29DF\0\u29E3p\u80BB\xA0\u0B37mp\u0100;e\u0BF9\u0C00\u0280aeouy\u29F4\u29FE\u2A03\u2A10\u2A13\u01F0\u29F9\0\u29FB;\u6A43on;\u4148dil;\u4146ng\u0100;d\u0D7E\u2A0Aot;\uC000\u2A6D\u0338p;\u6A42;\u443Dash;\u6013\u0380;Aadqsx\u0B92\u2A29\u2A2D\u2A3B\u2A41\u2A45\u2A50rr;\u61D7r\u0100hr\u2A33\u2A36k;\u6924\u0100;o\u13F2\u13F0ot;\uC000\u2250\u0338ui\xF6\u0B63\u0100ei\u2A4A\u2A4Ear;\u6928\xED\u0B98ist\u0100;s\u0BA0\u0B9Fr;\uC000\u{1D52B}\u0200Eest\u0BC5\u2A66\u2A79\u2A7C\u0180;qs\u0BBC\u2A6D\u0BE1\u0180;qs\u0BBC\u0BC5\u2A74lan\xF4\u0BE2i\xED\u0BEA\u0100;r\u0BB6\u2A81\xBB\u0BB7\u0180Aap\u2A8A\u2A8D\u2A91r\xF2\u2971rr;\u61AEar;\u6AF2\u0180;sv\u0F8D\u2A9C\u0F8C\u0100;d\u2AA1\u2AA2\u62FC;\u62FAcy;\u445A\u0380AEadest\u2AB7\u2ABA\u2ABE\u2AC2\u2AC5\u2AF6\u2AF9r\xF2\u2966;\uC000\u2266\u0338rr;\u619Ar;\u6025\u0200;fqs\u0C3B\u2ACE\u2AE3\u2AEFt\u0100ar\u2AD4\u2AD9rro\xF7\u2AC1ightarro\xF7\u2A90\u0180;qs\u0C3B\u2ABA\u2AEAlan\xF4\u0C55\u0100;s\u0C55\u2AF4\xBB\u0C36i\xED\u0C5D\u0100;r\u0C35\u2AFEi\u0100;e\u0C1A\u0C25i\xE4\u0D90\u0100pt\u2B0C\u2B11f;\uC000\u{1D55F}\u8180\xAC;in\u2B19\u2B1A\u2B36\u40ACn\u0200;Edv\u0B89\u2B24\u2B28\u2B2E;\uC000\u22F9\u0338ot;\uC000\u22F5\u0338\u01E1\u0B89\u2B33\u2B35;\u62F7;\u62F6i\u0100;v\u0CB8\u2B3C\u01E1\u0CB8\u2B41\u2B43;\u62FE;\u62FD\u0180aor\u2B4B\u2B63\u2B69r\u0200;ast\u0B7B\u2B55\u2B5A\u2B5Flle\xEC\u0B7Bl;\uC000\u2AFD\u20E5;\uC000\u2202\u0338lint;\u6A14\u0180;ce\u0C92\u2B70\u2B73u\xE5\u0CA5\u0100;c\u0C98\u2B78\u0100;e\u0C92\u2B7D\xF1\u0C98\u0200Aait\u2B88\u2B8B\u2B9D\u2BA7r\xF2\u2988rr\u0180;cw\u2B94\u2B95\u2B99\u619B;\uC000\u2933\u0338;\uC000\u219D\u0338ghtarrow\xBB\u2B95ri\u0100;e\u0CCB\u0CD6\u0380chimpqu\u2BBD\u2BCD\u2BD9\u2B04\u0B78\u2BE4\u2BEF\u0200;cer\u0D32\u2BC6\u0D37\u2BC9u\xE5\u0D45;\uC000\u{1D4C3}ort\u026D\u2B05\0\0\u2BD6ar\xE1\u2B56m\u0100;e\u0D6E\u2BDF\u0100;q\u0D74\u0D73su\u0100bp\u2BEB\u2BED\xE5\u0CF8\xE5\u0D0B\u0180bcp\u2BF6\u2C11\u2C19\u0200;Ees\u2BFF\u2C00\u0D22\u2C04\u6284;\uC000\u2AC5\u0338et\u0100;e\u0D1B\u2C0Bq\u0100;q\u0D23\u2C00c\u0100;e\u0D32\u2C17\xF1\u0D38\u0200;Ees\u2C22\u2C23\u0D5F\u2C27\u6285;\uC000\u2AC6\u0338et\u0100;e\u0D58\u2C2Eq\u0100;q\u0D60\u2C23\u0200gilr\u2C3D\u2C3F\u2C45\u2C47\xEC\u0BD7lde\u803B\xF1\u40F1\xE7\u0C43iangle\u0100lr\u2C52\u2C5Ceft\u0100;e\u0C1A\u2C5A\xF1\u0C26ight\u0100;e\u0CCB\u2C65\xF1\u0CD7\u0100;m\u2C6C\u2C6D\u43BD\u0180;es\u2C74\u2C75\u2C79\u4023ro;\u6116p;\u6007\u0480DHadgilrs\u2C8F\u2C94\u2C99\u2C9E\u2CA3\u2CB0\u2CB6\u2CD3\u2CE3ash;\u62ADarr;\u6904p;\uC000\u224D\u20D2ash;\u62AC\u0100et\u2CA8\u2CAC;\uC000\u2265\u20D2;\uC000>\u20D2nfin;\u69DE\u0180Aet\u2CBD\u2CC1\u2CC5rr;\u6902;\uC000\u2264\u20D2\u0100;r\u2CCA\u2CCD\uC000<\u20D2ie;\uC000\u22B4\u20D2\u0100At\u2CD8\u2CDCrr;\u6903rie;\uC000\u22B5\u20D2im;\uC000\u223C\u20D2\u0180Aan\u2CF0\u2CF4\u2D02rr;\u61D6r\u0100hr\u2CFA\u2CFDk;\u6923\u0100;o\u13E7\u13E5ear;\u6927\u1253\u1A95\0\0\0\0\0\0\0\0\0\0\0\0\0\u2D2D\0\u2D38\u2D48\u2D60\u2D65\u2D72\u2D84\u1B07\0\0\u2D8D\u2DAB\0\u2DC8\u2DCE\0\u2DDC\u2E19\u2E2B\u2E3E\u2E43\u0100cs\u2D31\u1A97ute\u803B\xF3\u40F3\u0100iy\u2D3C\u2D45r\u0100;c\u1A9E\u2D42\u803B\xF4\u40F4;\u443E\u0280abios\u1AA0\u2D52\u2D57\u01C8\u2D5Alac;\u4151v;\u6A38old;\u69BClig;\u4153\u0100cr\u2D69\u2D6Dir;\u69BF;\uC000\u{1D52C}\u036F\u2D79\0\0\u2D7C\0\u2D82n;\u42DBave\u803B\xF2\u40F2;\u69C1\u0100bm\u2D88\u0DF4ar;\u69B5\u0200acit\u2D95\u2D98\u2DA5\u2DA8r\xF2\u1A80\u0100ir\u2D9D\u2DA0r;\u69BEoss;\u69BBn\xE5\u0E52;\u69C0\u0180aei\u2DB1\u2DB5\u2DB9cr;\u414Dga;\u43C9\u0180cdn\u2DC0\u2DC5\u01CDron;\u43BF;\u69B6pf;\uC000\u{1D560}\u0180ael\u2DD4\u2DD7\u01D2r;\u69B7rp;\u69B9\u0380;adiosv\u2DEA\u2DEB\u2DEE\u2E08\u2E0D\u2E10\u2E16\u6228r\xF2\u1A86\u0200;efm\u2DF7\u2DF8\u2E02\u2E05\u6A5Dr\u0100;o\u2DFE\u2DFF\u6134f\xBB\u2DFF\u803B\xAA\u40AA\u803B\xBA\u40BAgof;\u62B6r;\u6A56lope;\u6A57;\u6A5B\u0180clo\u2E1F\u2E21\u2E27\xF2\u2E01ash\u803B\xF8\u40F8l;\u6298i\u016C\u2E2F\u2E34de\u803B\xF5\u40F5es\u0100;a\u01DB\u2E3As;\u6A36ml\u803B\xF6\u40F6bar;\u633D\u0AE1\u2E5E\0\u2E7D\0\u2E80\u2E9D\0\u2EA2\u2EB9\0\0\u2ECB\u0E9C\0\u2F13\0\0\u2F2B\u2FBC\0\u2FC8r\u0200;ast\u0403\u2E67\u2E72\u0E85\u8100\xB6;l\u2E6D\u2E6E\u40B6le\xEC\u0403\u0269\u2E78\0\0\u2E7Bm;\u6AF3;\u6AFDy;\u443Fr\u0280cimpt\u2E8B\u2E8F\u2E93\u1865\u2E97nt;\u4025od;\u402Eil;\u6030enk;\u6031r;\uC000\u{1D52D}\u0180imo\u2EA8\u2EB0\u2EB4\u0100;v\u2EAD\u2EAE\u43C6;\u43D5ma\xF4\u0A76ne;\u660E\u0180;tv\u2EBF\u2EC0\u2EC8\u43C0chfork\xBB\u1FFD;\u43D6\u0100au\u2ECF\u2EDFn\u0100ck\u2ED5\u2EDDk\u0100;h\u21F4\u2EDB;\u610E\xF6\u21F4s\u0480;abcdemst\u2EF3\u2EF4\u1908\u2EF9\u2EFD\u2F04\u2F06\u2F0A\u2F0E\u402Bcir;\u6A23ir;\u6A22\u0100ou\u1D40\u2F02;\u6A25;\u6A72n\u80BB\xB1\u0E9Dim;\u6A26wo;\u6A27\u0180ipu\u2F19\u2F20\u2F25ntint;\u6A15f;\uC000\u{1D561}nd\u803B\xA3\u40A3\u0500;Eaceinosu\u0EC8\u2F3F\u2F41\u2F44\u2F47\u2F81\u2F89\u2F92\u2F7E\u2FB6;\u6AB3p;\u6AB7u\xE5\u0ED9\u0100;c\u0ECE\u2F4C\u0300;acens\u0EC8\u2F59\u2F5F\u2F66\u2F68\u2F7Eppro\xF8\u2F43urlye\xF1\u0ED9\xF1\u0ECE\u0180aes\u2F6F\u2F76\u2F7Approx;\u6AB9qq;\u6AB5im;\u62E8i\xED\u0EDFme\u0100;s\u2F88\u0EAE\u6032\u0180Eas\u2F78\u2F90\u2F7A\xF0\u2F75\u0180dfp\u0EEC\u2F99\u2FAF\u0180als\u2FA0\u2FA5\u2FAAlar;\u632Eine;\u6312urf;\u6313\u0100;t\u0EFB\u2FB4\xEF\u0EFBrel;\u62B0\u0100ci\u2FC0\u2FC5r;\uC000\u{1D4C5};\u43C8ncsp;\u6008\u0300fiopsu\u2FDA\u22E2\u2FDF\u2FE5\u2FEB\u2FF1r;\uC000\u{1D52E}pf;\uC000\u{1D562}rime;\u6057cr;\uC000\u{1D4C6}\u0180aeo\u2FF8\u3009\u3013t\u0100ei\u2FFE\u3005rnion\xF3\u06B0nt;\u6A16st\u0100;e\u3010\u3011\u403F\xF1\u1F19\xF4\u0F14\u0A80ABHabcdefhilmnoprstux\u3040\u3051\u3055\u3059\u30E0\u310E\u312B\u3147\u3162\u3172\u318E\u3206\u3215\u3224\u3229\u3258\u326E\u3272\u3290\u32B0\u32B7\u0180art\u3047\u304A\u304Cr\xF2\u10B3\xF2\u03DDail;\u691Car\xF2\u1C65ar;\u6964\u0380cdenqrt\u3068\u3075\u3078\u307F\u308F\u3094\u30CC\u0100eu\u306D\u3071;\uC000\u223D\u0331te;\u4155i\xE3\u116Emptyv;\u69B3g\u0200;del\u0FD1\u3089\u308B\u308D;\u6992;\u69A5\xE5\u0FD1uo\u803B\xBB\u40BBr\u0580;abcfhlpstw\u0FDC\u30AC\u30AF\u30B7\u30B9\u30BC\u30BE\u30C0\u30C3\u30C7\u30CAp;\u6975\u0100;f\u0FE0\u30B4s;\u6920;\u6933s;\u691E\xEB\u225D\xF0\u272El;\u6945im;\u6974l;\u61A3;\u619D\u0100ai\u30D1\u30D5il;\u691Ao\u0100;n\u30DB\u30DC\u6236al\xF3\u0F1E\u0180abr\u30E7\u30EA\u30EEr\xF2\u17E5rk;\u6773\u0100ak\u30F3\u30FDc\u0100ek\u30F9\u30FB;\u407D;\u405D\u0100es\u3102\u3104;\u698Cl\u0100du\u310A\u310C;\u698E;\u6990\u0200aeuy\u3117\u311C\u3127\u3129ron;\u4159\u0100di\u3121\u3125il;\u4157\xEC\u0FF2\xE2\u30FA;\u4440\u0200clqs\u3134\u3137\u313D\u3144a;\u6937dhar;\u6969uo\u0100;r\u020E\u020Dh;\u61B3\u0180acg\u314E\u315F\u0F44l\u0200;ips\u0F78\u3158\u315B\u109Cn\xE5\u10BBar\xF4\u0FA9t;\u65AD\u0180ilr\u3169\u1023\u316Esht;\u697D;\uC000\u{1D52F}\u0100ao\u3177\u3186r\u0100du\u317D\u317F\xBB\u047B\u0100;l\u1091\u3184;\u696C\u0100;v\u318B\u318C\u43C1;\u43F1\u0180gns\u3195\u31F9\u31FCht\u0300ahlrst\u31A4\u31B0\u31C2\u31D8\u31E4\u31EErrow\u0100;t\u0FDC\u31ADa\xE9\u30C8arpoon\u0100du\u31BB\u31BFow\xEE\u317Ep\xBB\u1092eft\u0100ah\u31CA\u31D0rrow\xF3\u0FEAarpoon\xF3\u0551ightarrows;\u61C9quigarro\xF7\u30CBhreetimes;\u62CCg;\u42DAingdotse\xF1\u1F32\u0180ahm\u320D\u3210\u3213r\xF2\u0FEAa\xF2\u0551;\u600Foust\u0100;a\u321E\u321F\u63B1che\xBB\u321Fmid;\u6AEE\u0200abpt\u3232\u323D\u3240\u3252\u0100nr\u3237\u323Ag;\u67EDr;\u61FEr\xEB\u1003\u0180afl\u3247\u324A\u324Er;\u6986;\uC000\u{1D563}us;\u6A2Eimes;\u6A35\u0100ap\u325D\u3267r\u0100;g\u3263\u3264\u4029t;\u6994olint;\u6A12ar\xF2\u31E3\u0200achq\u327B\u3280\u10BC\u3285quo;\u603Ar;\uC000\u{1D4C7}\u0100bu\u30FB\u328Ao\u0100;r\u0214\u0213\u0180hir\u3297\u329B\u32A0re\xE5\u31F8mes;\u62CAi\u0200;efl\u32AA\u1059\u1821\u32AB\u65B9tri;\u69CEluhar;\u6968;\u611E\u0D61\u32D5\u32DB\u32DF\u332C\u3338\u3371\0\u337A\u33A4\0\0\u33EC\u33F0\0\u3428\u3448\u345A\u34AD\u34B1\u34CA\u34F1\0\u3616\0\0\u3633cute;\u415Bqu\xEF\u27BA\u0500;Eaceinpsy\u11ED\u32F3\u32F5\u32FF\u3302\u330B\u330F\u331F\u3326\u3329;\u6AB4\u01F0\u32FA\0\u32FC;\u6AB8on;\u4161u\xE5\u11FE\u0100;d\u11F3\u3307il;\u415Frc;\u415D\u0180Eas\u3316\u3318\u331B;\u6AB6p;\u6ABAim;\u62E9olint;\u6A13i\xED\u1204;\u4441ot\u0180;be\u3334\u1D47\u3335\u62C5;\u6A66\u0380Aacmstx\u3346\u334A\u3357\u335B\u335E\u3363\u336Drr;\u61D8r\u0100hr\u3350\u3352\xEB\u2228\u0100;o\u0A36\u0A34t\u803B\xA7\u40A7i;\u403Bwar;\u6929m\u0100in\u3369\xF0nu\xF3\xF1t;\u6736r\u0100;o\u3376\u2055\uC000\u{1D530}\u0200acoy\u3382\u3386\u3391\u33A0rp;\u666F\u0100hy\u338B\u338Fcy;\u4449;\u4448rt\u026D\u3399\0\0\u339Ci\xE4\u1464ara\xEC\u2E6F\u803B\xAD\u40AD\u0100gm\u33A8\u33B4ma\u0180;fv\u33B1\u33B2\u33B2\u43C3;\u43C2\u0400;deglnpr\u12AB\u33C5\u33C9\u33CE\u33D6\u33DE\u33E1\u33E6ot;\u6A6A\u0100;q\u12B1\u12B0\u0100;E\u33D3\u33D4\u6A9E;\u6AA0\u0100;E\u33DB\u33DC\u6A9D;\u6A9Fe;\u6246lus;\u6A24arr;\u6972ar\xF2\u113D\u0200aeit\u33F8\u3408\u340F\u3417\u0100ls\u33FD\u3404lsetm\xE9\u336Ahp;\u6A33parsl;\u69E4\u0100dl\u1463\u3414e;\u6323\u0100;e\u341C\u341D\u6AAA\u0100;s\u3422\u3423\u6AAC;\uC000\u2AAC\uFE00\u0180flp\u342E\u3433\u3442tcy;\u444C\u0100;b\u3438\u3439\u402F\u0100;a\u343E\u343F\u69C4r;\u633Ff;\uC000\u{1D564}a\u0100dr\u344D\u0402es\u0100;u\u3454\u3455\u6660it\xBB\u3455\u0180csu\u3460\u3479\u349F\u0100au\u3465\u346Fp\u0100;s\u1188\u346B;\uC000\u2293\uFE00p\u0100;s\u11B4\u3475;\uC000\u2294\uFE00u\u0100bp\u347F\u348F\u0180;es\u1197\u119C\u3486et\u0100;e\u1197\u348D\xF1\u119D\u0180;es\u11A8\u11AD\u3496et\u0100;e\u11A8\u349D\xF1\u11AE\u0180;af\u117B\u34A6\u05B0r\u0165\u34AB\u05B1\xBB\u117Car\xF2\u1148\u0200cemt\u34B9\u34BE\u34C2\u34C5r;\uC000\u{1D4C8}tm\xEE\xF1i\xEC\u3415ar\xE6\u11BE\u0100ar\u34CE\u34D5r\u0100;f\u34D4\u17BF\u6606\u0100an\u34DA\u34EDight\u0100ep\u34E3\u34EApsilo\xEE\u1EE0h\xE9\u2EAFs\xBB\u2852\u0280bcmnp\u34FB\u355E\u1209\u358B\u358E\u0480;Edemnprs\u350E\u350F\u3511\u3515\u351E\u3523\u352C\u3531\u3536\u6282;\u6AC5ot;\u6ABD\u0100;d\u11DA\u351Aot;\u6AC3ult;\u6AC1\u0100Ee\u3528\u352A;\u6ACB;\u628Alus;\u6ABFarr;\u6979\u0180eiu\u353D\u3552\u3555t\u0180;en\u350E\u3545\u354Bq\u0100;q\u11DA\u350Feq\u0100;q\u352B\u3528m;\u6AC7\u0100bp\u355A\u355C;\u6AD5;\u6AD3c\u0300;acens\u11ED\u356C\u3572\u3579\u357B\u3326ppro\xF8\u32FAurlye\xF1\u11FE\xF1\u11F3\u0180aes\u3582\u3588\u331Bppro\xF8\u331Aq\xF1\u3317g;\u666A\u0680123;Edehlmnps\u35A9\u35AC\u35AF\u121C\u35B2\u35B4\u35C0\u35C9\u35D5\u35DA\u35DF\u35E8\u35ED\u803B\xB9\u40B9\u803B\xB2\u40B2\u803B\xB3\u40B3;\u6AC6\u0100os\u35B9\u35BCt;\u6ABEub;\u6AD8\u0100;d\u1222\u35C5ot;\u6AC4s\u0100ou\u35CF\u35D2l;\u67C9b;\u6AD7arr;\u697Bult;\u6AC2\u0100Ee\u35E4\u35E6;\u6ACC;\u628Blus;\u6AC0\u0180eiu\u35F4\u3609\u360Ct\u0180;en\u121C\u35FC\u3602q\u0100;q\u1222\u35B2eq\u0100;q\u35E7\u35E4m;\u6AC8\u0100bp\u3611\u3613;\u6AD4;\u6AD6\u0180Aan\u361C\u3620\u362Drr;\u61D9r\u0100hr\u3626\u3628\xEB\u222E\u0100;o\u0A2B\u0A29war;\u692Alig\u803B\xDF\u40DF\u0BE1\u3651\u365D\u3660\u12CE\u3673\u3679\0\u367E\u36C2\0\0\0\0\0\u36DB\u3703\0\u3709\u376C\0\0\0\u3787\u0272\u3656\0\0\u365Bget;\u6316;\u43C4r\xEB\u0E5F\u0180aey\u3666\u366B\u3670ron;\u4165dil;\u4163;\u4442lrec;\u6315r;\uC000\u{1D531}\u0200eiko\u3686\u369D\u36B5\u36BC\u01F2\u368B\0\u3691e\u01004f\u1284\u1281a\u0180;sv\u3698\u3699\u369B\u43B8ym;\u43D1\u0100cn\u36A2\u36B2k\u0100as\u36A8\u36AEppro\xF8\u12C1im\xBB\u12ACs\xF0\u129E\u0100as\u36BA\u36AE\xF0\u12C1rn\u803B\xFE\u40FE\u01EC\u031F\u36C6\u22E7es\u8180\xD7;bd\u36CF\u36D0\u36D8\u40D7\u0100;a\u190F\u36D5r;\u6A31;\u6A30\u0180eps\u36E1\u36E3\u3700\xE1\u2A4D\u0200;bcf\u0486\u36EC\u36F0\u36F4ot;\u6336ir;\u6AF1\u0100;o\u36F9\u36FC\uC000\u{1D565}rk;\u6ADA\xE1\u3362rime;\u6034\u0180aip\u370F\u3712\u3764d\xE5\u1248\u0380adempst\u3721\u374D\u3740\u3751\u3757\u375C\u375Fngle\u0280;dlqr\u3730\u3731\u3736\u3740\u3742\u65B5own\xBB\u1DBBeft\u0100;e\u2800\u373E\xF1\u092E;\u625Cight\u0100;e\u32AA\u374B\xF1\u105Aot;\u65ECinus;\u6A3Alus;\u6A39b;\u69CDime;\u6A3Bezium;\u63E2\u0180cht\u3772\u377D\u3781\u0100ry\u3777\u377B;\uC000\u{1D4C9};\u4446cy;\u445Brok;\u4167\u0100io\u378B\u378Ex\xF4\u1777head\u0100lr\u3797\u37A0eftarro\xF7\u084Fightarrow\xBB\u0F5D\u0900AHabcdfghlmoprstuw\u37D0\u37D3\u37D7\u37E4\u37F0\u37FC\u380E\u381C\u3823\u3834\u3851\u385D\u386B\u38A9\u38CC\u38D2\u38EA\u38F6r\xF2\u03EDar;\u6963\u0100cr\u37DC\u37E2ute\u803B\xFA\u40FA\xF2\u1150r\u01E3\u37EA\0\u37EDy;\u445Eve;\u416D\u0100iy\u37F5\u37FArc\u803B\xFB\u40FB;\u4443\u0180abh\u3803\u3806\u380Br\xF2\u13ADlac;\u4171a\xF2\u13C3\u0100ir\u3813\u3818sht;\u697E;\uC000\u{1D532}rave\u803B\xF9\u40F9\u0161\u3827\u3831r\u0100lr\u382C\u382E\xBB\u0957\xBB\u1083lk;\u6580\u0100ct\u3839\u384D\u026F\u383F\0\0\u384Arn\u0100;e\u3845\u3846\u631Cr\xBB\u3846op;\u630Fri;\u65F8\u0100al\u3856\u385Acr;\u416B\u80BB\xA8\u0349\u0100gp\u3862\u3866on;\u4173f;\uC000\u{1D566}\u0300adhlsu\u114B\u3878\u387D\u1372\u3891\u38A0own\xE1\u13B3arpoon\u0100lr\u3888\u388Cef\xF4\u382Digh\xF4\u382Fi\u0180;hl\u3899\u389A\u389C\u43C5\xBB\u13FAon\xBB\u389Aparrows;\u61C8\u0180cit\u38B0\u38C4\u38C8\u026F\u38B6\0\0\u38C1rn\u0100;e\u38BC\u38BD\u631Dr\xBB\u38BDop;\u630Eng;\u416Fri;\u65F9cr;\uC000\u{1D4CA}\u0180dir\u38D9\u38DD\u38E2ot;\u62F0lde;\u4169i\u0100;f\u3730\u38E8\xBB\u1813\u0100am\u38EF\u38F2r\xF2\u38A8l\u803B\xFC\u40FCangle;\u69A7\u0780ABDacdeflnoprsz\u391C\u391F\u3929\u392D\u39B5\u39B8\u39BD\u39DF\u39E4\u39E8\u39F3\u39F9\u39FD\u3A01\u3A20r\xF2\u03F7ar\u0100;v\u3926\u3927\u6AE8;\u6AE9as\xE8\u03E1\u0100nr\u3932\u3937grt;\u699C\u0380eknprst\u34E3\u3946\u394B\u3952\u395D\u3964\u3996app\xE1\u2415othin\xE7\u1E96\u0180hir\u34EB\u2EC8\u3959op\xF4\u2FB5\u0100;h\u13B7\u3962\xEF\u318D\u0100iu\u3969\u396Dgm\xE1\u33B3\u0100bp\u3972\u3984setneq\u0100;q\u397D\u3980\uC000\u228A\uFE00;\uC000\u2ACB\uFE00setneq\u0100;q\u398F\u3992\uC000\u228B\uFE00;\uC000\u2ACC\uFE00\u0100hr\u399B\u399Fet\xE1\u369Ciangle\u0100lr\u39AA\u39AFeft\xBB\u0925ight\xBB\u1051y;\u4432ash\xBB\u1036\u0180elr\u39C4\u39D2\u39D7\u0180;be\u2DEA\u39CB\u39CFar;\u62BBq;\u625Alip;\u62EE\u0100bt\u39DC\u1468a\xF2\u1469r;\uC000\u{1D533}tr\xE9\u39AEsu\u0100bp\u39EF\u39F1\xBB\u0D1C\xBB\u0D59pf;\uC000\u{1D567}ro\xF0\u0EFBtr\xE9\u39B4\u0100cu\u3A06\u3A0Br;\uC000\u{1D4CB}\u0100bp\u3A10\u3A18n\u0100Ee\u3980\u3A16\xBB\u397En\u0100Ee\u3992\u3A1E\xBB\u3990igzag;\u699A\u0380cefoprs\u3A36\u3A3B\u3A56\u3A5B\u3A54\u3A61\u3A6Airc;\u4175\u0100di\u3A40\u3A51\u0100bg\u3A45\u3A49ar;\u6A5Fe\u0100;q\u15FA\u3A4F;\u6259erp;\u6118r;\uC000\u{1D534}pf;\uC000\u{1D568}\u0100;e\u1479\u3A66at\xE8\u1479cr;\uC000\u{1D4CC}\u0AE3\u178E\u3A87\0\u3A8B\0\u3A90\u3A9B\0\0\u3A9D\u3AA8\u3AAB\u3AAF\0\0\u3AC3\u3ACE\0\u3AD8\u17DC\u17DFtr\xE9\u17D1r;\uC000\u{1D535}\u0100Aa\u3A94\u3A97r\xF2\u03C3r\xF2\u09F6;\u43BE\u0100Aa\u3AA1\u3AA4r\xF2\u03B8r\xF2\u09EBa\xF0\u2713is;\u62FB\u0180dpt\u17A4\u3AB5\u3ABE\u0100fl\u3ABA\u17A9;\uC000\u{1D569}im\xE5\u17B2\u0100Aa\u3AC7\u3ACAr\xF2\u03CEr\xF2\u0A01\u0100cq\u3AD2\u17B8r;\uC000\u{1D4CD}\u0100pt\u17D6\u3ADCr\xE9\u17D4\u0400acefiosu\u3AF0\u3AFD\u3B08\u3B0C\u3B11\u3B15\u3B1B\u3B21c\u0100uy\u3AF6\u3AFBte\u803B\xFD\u40FD;\u444F\u0100iy\u3B02\u3B06rc;\u4177;\u444Bn\u803B\xA5\u40A5r;\uC000\u{1D536}cy;\u4457pf;\uC000\u{1D56A}cr;\uC000\u{1D4CE}\u0100cm\u3B26\u3B29y;\u444El\u803B\xFF\u40FF\u0500acdefhiosw\u3B42\u3B48\u3B54\u3B58\u3B64\u3B69\u3B6D\u3B74\u3B7A\u3B80cute;\u417A\u0100ay\u3B4D\u3B52ron;\u417E;\u4437ot;\u417C\u0100et\u3B5D\u3B61tr\xE6\u155Fa;\u43B6r;\uC000\u{1D537}cy;\u4436grarr;\u61DDpf;\uC000\u{1D56B}cr;\uC000\u{1D4CF}\u0100jn\u3B85\u3B87;\u600Dj;\u600C'.split("").map((c) => c.charCodeAt(0))
+);
+
+// node_modules/entities/dist/esm/decode-codepoint.js
+var _a;
+var decodeMap = /* @__PURE__ */ new Map([
+  [0, 65533],
+  // C1 Unicode control character reference replacements
+  [128, 8364],
+  [130, 8218],
+  [131, 402],
+  [132, 8222],
+  [133, 8230],
+  [134, 8224],
+  [135, 8225],
+  [136, 710],
+  [137, 8240],
+  [138, 352],
+  [139, 8249],
+  [140, 338],
+  [142, 381],
+  [145, 8216],
+  [146, 8217],
+  [147, 8220],
+  [148, 8221],
+  [149, 8226],
+  [150, 8211],
+  [151, 8212],
+  [152, 732],
+  [153, 8482],
+  [154, 353],
+  [155, 8250],
+  [156, 339],
+  [158, 382],
+  [159, 376]
+]);
+var fromCodePoint = (
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition, n/no-unsupported-features/es-builtins
+  (_a = String.fromCodePoint) !== null && _a !== void 0 ? _a : function(codePoint) {
+    let output = "";
+    if (codePoint > 65535) {
+      codePoint -= 65536;
+      output += String.fromCharCode(codePoint >>> 10 & 1023 | 55296);
+      codePoint = 56320 | codePoint & 1023;
+    }
+    output += String.fromCharCode(codePoint);
+    return output;
+  }
+);
+function replaceCodePoint(codePoint) {
+  var _a2;
+  if (codePoint >= 55296 && codePoint <= 57343 || codePoint > 1114111) {
+    return 65533;
+  }
+  return (_a2 = decodeMap.get(codePoint)) !== null && _a2 !== void 0 ? _a2 : codePoint;
+}
+
+// node_modules/entities/dist/esm/decode.js
+var CharCodes;
+(function(CharCodes2) {
+  CharCodes2[CharCodes2["NUM"] = 35] = "NUM";
+  CharCodes2[CharCodes2["SEMI"] = 59] = "SEMI";
+  CharCodes2[CharCodes2["EQUALS"] = 61] = "EQUALS";
+  CharCodes2[CharCodes2["ZERO"] = 48] = "ZERO";
+  CharCodes2[CharCodes2["NINE"] = 57] = "NINE";
+  CharCodes2[CharCodes2["LOWER_A"] = 97] = "LOWER_A";
+  CharCodes2[CharCodes2["LOWER_F"] = 102] = "LOWER_F";
+  CharCodes2[CharCodes2["LOWER_X"] = 120] = "LOWER_X";
+  CharCodes2[CharCodes2["LOWER_Z"] = 122] = "LOWER_Z";
+  CharCodes2[CharCodes2["UPPER_A"] = 65] = "UPPER_A";
+  CharCodes2[CharCodes2["UPPER_F"] = 70] = "UPPER_F";
+  CharCodes2[CharCodes2["UPPER_Z"] = 90] = "UPPER_Z";
+})(CharCodes || (CharCodes = {}));
+var TO_LOWER_BIT = 32;
+var BinTrieFlags;
+(function(BinTrieFlags2) {
+  BinTrieFlags2[BinTrieFlags2["VALUE_LENGTH"] = 49152] = "VALUE_LENGTH";
+  BinTrieFlags2[BinTrieFlags2["BRANCH_LENGTH"] = 16256] = "BRANCH_LENGTH";
+  BinTrieFlags2[BinTrieFlags2["JUMP_TABLE"] = 127] = "JUMP_TABLE";
+})(BinTrieFlags || (BinTrieFlags = {}));
+function isNumber(code) {
+  return code >= CharCodes.ZERO && code <= CharCodes.NINE;
+}
+function isHexadecimalCharacter(code) {
+  return code >= CharCodes.UPPER_A && code <= CharCodes.UPPER_F || code >= CharCodes.LOWER_A && code <= CharCodes.LOWER_F;
+}
+function isAsciiAlphaNumeric(code) {
+  return code >= CharCodes.UPPER_A && code <= CharCodes.UPPER_Z || code >= CharCodes.LOWER_A && code <= CharCodes.LOWER_Z || isNumber(code);
+}
+function isEntityInAttributeInvalidEnd(code) {
+  return code === CharCodes.EQUALS || isAsciiAlphaNumeric(code);
+}
+var EntityDecoderState;
+(function(EntityDecoderState2) {
+  EntityDecoderState2[EntityDecoderState2["EntityStart"] = 0] = "EntityStart";
+  EntityDecoderState2[EntityDecoderState2["NumericStart"] = 1] = "NumericStart";
+  EntityDecoderState2[EntityDecoderState2["NumericDecimal"] = 2] = "NumericDecimal";
+  EntityDecoderState2[EntityDecoderState2["NumericHex"] = 3] = "NumericHex";
+  EntityDecoderState2[EntityDecoderState2["NamedEntity"] = 4] = "NamedEntity";
+})(EntityDecoderState || (EntityDecoderState = {}));
+var DecodingMode;
+(function(DecodingMode2) {
+  DecodingMode2[DecodingMode2["Legacy"] = 0] = "Legacy";
+  DecodingMode2[DecodingMode2["Strict"] = 1] = "Strict";
+  DecodingMode2[DecodingMode2["Attribute"] = 2] = "Attribute";
+})(DecodingMode || (DecodingMode = {}));
+var EntityDecoder = class {
+  constructor(decodeTree, emitCodePoint, errors) {
+    this.decodeTree = decodeTree;
+    this.emitCodePoint = emitCodePoint;
+    this.errors = errors;
+    this.state = EntityDecoderState.EntityStart;
+    this.consumed = 1;
+    this.result = 0;
+    this.treeIndex = 0;
+    this.excess = 1;
+    this.decodeMode = DecodingMode.Strict;
+  }
+  /** Resets the instance to make it reusable. */
+  startEntity(decodeMode) {
+    this.decodeMode = decodeMode;
+    this.state = EntityDecoderState.EntityStart;
+    this.result = 0;
+    this.treeIndex = 0;
+    this.excess = 1;
+    this.consumed = 1;
+  }
+  /**
+   * Write an entity to the decoder. This can be called multiple times with partial entities.
+   * If the entity is incomplete, the decoder will return -1.
+   *
+   * Mirrors the implementation of `getDecoder`, but with the ability to stop decoding if the
+   * entity is incomplete, and resume when the next string is written.
+   *
+   * @param input The string containing the entity (or a continuation of the entity).
+   * @param offset The offset at which the entity begins. Should be 0 if this is not the first call.
+   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
+   */
+  write(input, offset) {
+    switch (this.state) {
+      case EntityDecoderState.EntityStart: {
+        if (input.charCodeAt(offset) === CharCodes.NUM) {
+          this.state = EntityDecoderState.NumericStart;
+          this.consumed += 1;
+          return this.stateNumericStart(input, offset + 1);
+        }
+        this.state = EntityDecoderState.NamedEntity;
+        return this.stateNamedEntity(input, offset);
+      }
+      case EntityDecoderState.NumericStart: {
+        return this.stateNumericStart(input, offset);
+      }
+      case EntityDecoderState.NumericDecimal: {
+        return this.stateNumericDecimal(input, offset);
+      }
+      case EntityDecoderState.NumericHex: {
+        return this.stateNumericHex(input, offset);
+      }
+      case EntityDecoderState.NamedEntity: {
+        return this.stateNamedEntity(input, offset);
+      }
+    }
+  }
+  /**
+   * Switches between the numeric decimal and hexadecimal states.
+   *
+   * Equivalent to the `Numeric character reference state` in the HTML spec.
+   *
+   * @param input The string containing the entity (or a continuation of the entity).
+   * @param offset The current offset.
+   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
+   */
+  stateNumericStart(input, offset) {
+    if (offset >= input.length) {
+      return -1;
+    }
+    if ((input.charCodeAt(offset) | TO_LOWER_BIT) === CharCodes.LOWER_X) {
+      this.state = EntityDecoderState.NumericHex;
+      this.consumed += 1;
+      return this.stateNumericHex(input, offset + 1);
+    }
+    this.state = EntityDecoderState.NumericDecimal;
+    return this.stateNumericDecimal(input, offset);
+  }
+  addToNumericResult(input, start, end, base2) {
+    if (start !== end) {
+      const digitCount = end - start;
+      this.result = this.result * Math.pow(base2, digitCount) + Number.parseInt(input.substr(start, digitCount), base2);
+      this.consumed += digitCount;
+    }
+  }
+  /**
+   * Parses a hexadecimal numeric entity.
+   *
+   * Equivalent to the `Hexademical character reference state` in the HTML spec.
+   *
+   * @param input The string containing the entity (or a continuation of the entity).
+   * @param offset The current offset.
+   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
+   */
+  stateNumericHex(input, offset) {
+    const startIndex = offset;
+    while (offset < input.length) {
+      const char = input.charCodeAt(offset);
+      if (isNumber(char) || isHexadecimalCharacter(char)) {
+        offset += 1;
+      } else {
+        this.addToNumericResult(input, startIndex, offset, 16);
+        return this.emitNumericEntity(char, 3);
+      }
+    }
+    this.addToNumericResult(input, startIndex, offset, 16);
+    return -1;
+  }
+  /**
+   * Parses a decimal numeric entity.
+   *
+   * Equivalent to the `Decimal character reference state` in the HTML spec.
+   *
+   * @param input The string containing the entity (or a continuation of the entity).
+   * @param offset The current offset.
+   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
+   */
+  stateNumericDecimal(input, offset) {
+    const startIndex = offset;
+    while (offset < input.length) {
+      const char = input.charCodeAt(offset);
+      if (isNumber(char)) {
+        offset += 1;
+      } else {
+        this.addToNumericResult(input, startIndex, offset, 10);
+        return this.emitNumericEntity(char, 2);
+      }
+    }
+    this.addToNumericResult(input, startIndex, offset, 10);
+    return -1;
+  }
+  /**
+   * Validate and emit a numeric entity.
+   *
+   * Implements the logic from the `Hexademical character reference start
+   * state` and `Numeric character reference end state` in the HTML spec.
+   *
+   * @param lastCp The last code point of the entity. Used to see if the
+   *               entity was terminated with a semicolon.
+   * @param expectedLength The minimum number of characters that should be
+   *                       consumed. Used to validate that at least one digit
+   *                       was consumed.
+   * @returns The number of characters that were consumed.
+   */
+  emitNumericEntity(lastCp, expectedLength) {
+    var _a2;
+    if (this.consumed <= expectedLength) {
+      (_a2 = this.errors) === null || _a2 === void 0 ? void 0 : _a2.absenceOfDigitsInNumericCharacterReference(this.consumed);
+      return 0;
+    }
+    if (lastCp === CharCodes.SEMI) {
+      this.consumed += 1;
+    } else if (this.decodeMode === DecodingMode.Strict) {
+      return 0;
+    }
+    this.emitCodePoint(replaceCodePoint(this.result), this.consumed);
+    if (this.errors) {
+      if (lastCp !== CharCodes.SEMI) {
+        this.errors.missingSemicolonAfterCharacterReference();
+      }
+      this.errors.validateNumericCharacterReference(this.result);
+    }
+    return this.consumed;
+  }
+  /**
+   * Parses a named entity.
+   *
+   * Equivalent to the `Named character reference state` in the HTML spec.
+   *
+   * @param input The string containing the entity (or a continuation of the entity).
+   * @param offset The current offset.
+   * @returns The number of characters that were consumed, or -1 if the entity is incomplete.
+   */
+  stateNamedEntity(input, offset) {
+    const { decodeTree } = this;
+    let current = decodeTree[this.treeIndex];
+    let valueLength = (current & BinTrieFlags.VALUE_LENGTH) >> 14;
+    for (; offset < input.length; offset++, this.excess++) {
+      const char = input.charCodeAt(offset);
+      this.treeIndex = determineBranch(decodeTree, current, this.treeIndex + Math.max(1, valueLength), char);
+      if (this.treeIndex < 0) {
+        return this.result === 0 || // If we are parsing an attribute
+        this.decodeMode === DecodingMode.Attribute && // We shouldn't have consumed any characters after the entity,
+        (valueLength === 0 || // And there should be no invalid characters.
+        isEntityInAttributeInvalidEnd(char)) ? 0 : this.emitNotTerminatedNamedEntity();
+      }
+      current = decodeTree[this.treeIndex];
+      valueLength = (current & BinTrieFlags.VALUE_LENGTH) >> 14;
+      if (valueLength !== 0) {
+        if (char === CharCodes.SEMI) {
+          return this.emitNamedEntityData(this.treeIndex, valueLength, this.consumed + this.excess);
+        }
+        if (this.decodeMode !== DecodingMode.Strict) {
+          this.result = this.treeIndex;
+          this.consumed += this.excess;
+          this.excess = 0;
+        }
+      }
+    }
+    return -1;
+  }
+  /**
+   * Emit a named entity that was not terminated with a semicolon.
+   *
+   * @returns The number of characters consumed.
+   */
+  emitNotTerminatedNamedEntity() {
+    var _a2;
+    const { result, decodeTree } = this;
+    const valueLength = (decodeTree[result] & BinTrieFlags.VALUE_LENGTH) >> 14;
+    this.emitNamedEntityData(result, valueLength, this.consumed);
+    (_a2 = this.errors) === null || _a2 === void 0 ? void 0 : _a2.missingSemicolonAfterCharacterReference();
+    return this.consumed;
+  }
+  /**
+   * Emit a named entity.
+   *
+   * @param result The index of the entity in the decode tree.
+   * @param valueLength The number of bytes in the entity.
+   * @param consumed The number of characters consumed.
+   *
+   * @returns The number of characters consumed.
+   */
+  emitNamedEntityData(result, valueLength, consumed) {
+    const { decodeTree } = this;
+    this.emitCodePoint(valueLength === 1 ? decodeTree[result] & ~BinTrieFlags.VALUE_LENGTH : decodeTree[result + 1], consumed);
+    if (valueLength === 3) {
+      this.emitCodePoint(decodeTree[result + 2], consumed);
+    }
+    return consumed;
+  }
+  /**
+   * Signal to the parser that the end of the input was reached.
+   *
+   * Remaining data will be emitted and relevant errors will be produced.
+   *
+   * @returns The number of characters consumed.
+   */
+  end() {
+    var _a2;
+    switch (this.state) {
+      case EntityDecoderState.NamedEntity: {
+        return this.result !== 0 && (this.decodeMode !== DecodingMode.Attribute || this.result === this.treeIndex) ? this.emitNotTerminatedNamedEntity() : 0;
+      }
+      // Otherwise, emit a numeric entity if we have one.
+      case EntityDecoderState.NumericDecimal: {
+        return this.emitNumericEntity(0, 2);
+      }
+      case EntityDecoderState.NumericHex: {
+        return this.emitNumericEntity(0, 3);
+      }
+      case EntityDecoderState.NumericStart: {
+        (_a2 = this.errors) === null || _a2 === void 0 ? void 0 : _a2.absenceOfDigitsInNumericCharacterReference(this.consumed);
+        return 0;
+      }
+      case EntityDecoderState.EntityStart: {
+        return 0;
+      }
+    }
+  }
+};
+function getDecoder(decodeTree) {
+  let returnValue = "";
+  const decoder = new EntityDecoder(decodeTree, (data) => returnValue += fromCodePoint(data));
+  return function decodeWithTrie(input, decodeMode) {
+    let lastIndex = 0;
+    let offset = 0;
+    while ((offset = input.indexOf("&", offset)) >= 0) {
+      returnValue += input.slice(lastIndex, offset);
+      decoder.startEntity(decodeMode);
+      const length = decoder.write(
+        input,
+        // Skip the "&"
+        offset + 1
+      );
+      if (length < 0) {
+        lastIndex = offset + decoder.end();
+        break;
+      }
+      lastIndex = offset + length;
+      offset = length === 0 ? lastIndex + 1 : lastIndex;
+    }
+    const result = returnValue + input.slice(lastIndex);
+    returnValue = "";
+    return result;
+  };
+}
+function determineBranch(decodeTree, current, nodeIndex, char) {
+  const branchCount = (current & BinTrieFlags.BRANCH_LENGTH) >> 7;
+  const jumpOffset = current & BinTrieFlags.JUMP_TABLE;
+  if (branchCount === 0) {
+    return jumpOffset !== 0 && char === jumpOffset ? nodeIndex : -1;
+  }
+  if (jumpOffset) {
+    const value = char - jumpOffset;
+    return value < 0 || value >= branchCount ? -1 : decodeTree[nodeIndex + value] - 1;
+  }
+  let lo = nodeIndex;
+  let hi = lo + branchCount - 1;
+  while (lo <= hi) {
+    const mid = lo + hi >>> 1;
+    const midValue = decodeTree[mid];
+    if (midValue < char) {
+      lo = mid + 1;
+    } else if (midValue > char) {
+      hi = mid - 1;
+    } else {
+      return decodeTree[mid + branchCount];
+    }
+  }
+  return -1;
+}
+var htmlDecoder = /* @__PURE__ */ getDecoder(htmlDecodeTree);
+function decodeHTMLStrict(htmlString) {
+  return htmlDecoder(htmlString, DecodingMode.Strict);
+}
+
+// node_modules/entities/dist/esm/escape.js
+var getCodePoint = (
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+  String.prototype.codePointAt == null ? (c, index) => (c.charCodeAt(index) & 64512) === 55296 ? (c.charCodeAt(index) - 55296) * 1024 + c.charCodeAt(index + 1) - 56320 + 65536 : c.charCodeAt(index) : (
+    // http://mathiasbynens.be/notes/javascript-encoding#surrogate-formulae
+    (input, index) => input.codePointAt(index)
+  )
+);
+
+// node_modules/entities/dist/esm/index.js
+var EntityLevel;
+(function(EntityLevel2) {
+  EntityLevel2[EntityLevel2["XML"] = 0] = "XML";
+  EntityLevel2[EntityLevel2["HTML"] = 1] = "HTML";
+})(EntityLevel || (EntityLevel = {}));
+var EncodingMode;
+(function(EncodingMode2) {
+  EncodingMode2[EncodingMode2["UTF8"] = 0] = "UTF8";
+  EncodingMode2[EncodingMode2["ASCII"] = 1] = "ASCII";
+  EncodingMode2[EncodingMode2["Extensive"] = 2] = "Extensive";
+  EncodingMode2[EncodingMode2["Attribute"] = 3] = "Attribute";
+  EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
+})(EncodingMode || (EncodingMode = {}));
+
+// src/attachments/files.ts
+var fs = require("fs");
+var attachmentPattern = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic|pdf|mp3|m4a|ogg|wav|flac|webm|mp4|mov|mkv|ogv|3gp)$/i;
+var imageExtensions = ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"];
+function remoteType(name2) {
+  const ext = /\.([^.\/]+)$/.exec(name2)?.[1].toLowerCase();
+  return ext === "pdf" ? "pdf" : ext && imageExtensions.includes(ext) ? "image" : null;
+}
+function visiblePath(host, name2) {
+  const config = host.app.vault.configDir;
+  return !name2.split("/").some((part) => !part || part.startsWith(".")) && name2 !== config && !name2.startsWith(config + "/") && !host.isPreview(name2);
+}
+function editablePath(host, name2) {
+  return visiblePath(host, name2) && !/(^|\/)~vault-version-control-history-preview-/.test(name2);
+}
+function fingerprint(s) {
+  return [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs, s.mode, s.nlink].join(":");
+}
+function standaloneStamp(host, name2) {
+  if (!editablePath(host, name2)) throw new Error("Protected path.");
+  const stat2 = fs.lstatSync(host.checkedPath(name2));
+  if (!stat2.isFile() || stat2.nlink !== 1) throw new Error("Not a standalone file.");
+  return fingerprint(stat2);
+}
+
+// src/attachments/StaticSvg.ts
+var import_saxes = __toESM(require_saxes());
+var { TextDecoder } = require("util");
+var svgNamespace = "http://www.w3.org/2000/svg";
+var svgLimit = 2 * 1024 * 1024;
+var elements = /* @__PURE__ */ new Set([
+  "svg",
+  "g",
+  "defs",
+  "title",
+  "desc",
+  "path",
+  "circle",
+  "ellipse",
+  "line",
+  "polygon",
+  "polyline",
+  "rect",
+  "text",
+  "tspan",
+  "linearGradient",
+  "radialGradient",
+  "stop",
+  "clipPath"
+]);
+var attributes = /* @__PURE__ */ new Set([
+  "id",
+  "class",
+  "version",
+  "viewBox",
+  "preserveAspectRatio",
+  "width",
+  "height",
+  "x",
+  "y",
+  "x1",
+  "x2",
+  "y1",
+  "y2",
+  "cx",
+  "cy",
+  "r",
+  "rx",
+  "ry",
+  "fx",
+  "fy",
+  "fr",
+  "dx",
+  "dy",
+  "d",
+  "points",
+  "transform",
+  "pathLength",
+  "rotate",
+  "textLength",
+  "lengthAdjust",
+  "gradientUnits",
+  "gradientTransform",
+  "spreadMethod",
+  "offset",
+  "clipPathUnits",
+  "role",
+  "aria-label",
+  "aria-labelledby",
+  "aria-hidden",
+  "focusable"
+]);
+var presentation = /* @__PURE__ */ new Set([
+  "fill",
+  "fill-rule",
+  "fill-opacity",
+  "stroke",
+  "stroke-width",
+  "stroke-opacity",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "opacity",
+  "color",
+  "stop-color",
+  "stop-opacity",
+  "clip-path",
+  "clip-rule",
+  "vector-effect",
+  "font-family",
+  "font-size",
+  "font-style",
+  "font-weight",
+  "letter-spacing",
+  "text-anchor",
+  "dominant-baseline",
+  "display",
+  "visibility",
+  "shape-rendering",
+  "paint-order"
+]);
+function reject() {
+  throw new Error("Unsupported SVG");
+}
+function checkPaint(name2, value) {
+  const v = value.trim();
+  if (!presentation.has(name2)) reject();
+  if (/^[a-zA-Z0-9#.,% +_-]+$/.test(v)) return;
+  if (/^(?:rgb|hsl)a?\([0-9.,% +\/-]+\)$/i.test(v)) return;
+  if (["fill", "stroke", "clip-path"].includes(name2) && /^url\(#[a-zA-Z_][\w.-]*\)$/.test(v)) return;
+  reject();
+}
+function validateStaticSvg(bytes) {
+  if (!bytes.byteLength || bytes.byteLength > svgLimit) reject();
+  const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const parser2 = new import_saxes.SaxesParser({ xmlns: true });
+  let count = 0, depth = 0;
+  for (const event of ["error", "doctype", "processinginstruction", "cdata"]) parser2.on(event, reject);
+  parser2.on("xmldecl", (decl) => {
+    if (decl.version !== "1.0" || decl.encoding && !/^utf-8$/i.test(decl.encoding)) reject();
+  });
+  parser2.on("opentag", (tag) => {
+    if (++count > 2e4 || ++depth > 64 || count === 1 && tag.name !== "svg" || tag.uri !== svgNamespace || !elements.has(tag.name)) reject();
+    for (const attr of Object.values(tag.attributes)) {
+      const { name: name2, value } = attr;
+      if (name2 === "xmlns" && value === svgNamespace) continue;
+      if (name2 === "xmlns:xlink" && value === "http://www.w3.org/1999/xlink") continue;
+      if (name2 === "xml:space" && /^(default|preserve)$/.test(value)) continue;
+      if (attr.uri || attr.prefix) reject();
+      if (name2 === "style") {
+        for (const declaration of value.split(";")) {
+          if (!declaration.trim()) continue;
+          const parts = declaration.split(":");
+          if (parts.length !== 2) reject();
+          checkPaint(parts[0].trim(), parts[1]);
+        }
+      } else if (!attributes.has(name2)) checkPaint(name2, value);
+    }
+  });
+  parser2.on("closetag", () => {
+    depth--;
+  });
+  parser2.write(xml).close();
+  if (!count || depth) reject();
+}
+
+// src/attachments/RemoteDownload.ts
+var ipaddr = __toESM(require_ipaddr());
+var dns = require("dns");
+var https = require("https");
+var net = require("net");
+var fileLimit = 20 * 1024 * 1024;
+var taskLimit = 10 * fileLimit;
+var DownloadProblem = class extends Error {
+};
+var RetryDownload = class extends DownloadProblem {
+};
+function publicAddress(address) {
+  if (!net.isIP(address)) return false;
+  const ip = ipaddr.parse(address);
+  if (ip.range() !== "unicast") return false;
+  if (ip.kind() === "ipv4") return true;
+  const bytes = ip.toByteArray();
+  return (bytes[0] & 224) === 32 && !(bytes[0] === 32 && bytes[1] === 1 && bytes[2] <= 1) && !(bytes[0] === 63 && bytes[1] === 255 && bytes[2] < 16);
+}
+function checkRemote(url) {
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (url.protocol !== "https:" || url.username || url.password || url.port || (net.isIP(host) ? !publicAddress(host) : !host.includes(".") || /\.(local|localhost|internal|home|lan|onion|arpa)$/i.test(host))) {
+    throw new DownloadProblem("Requires a public HTTPS address on port 443 without login credentials.");
+  }
+}
+function publicLookup(host, options, done) {
+  dns.lookup(host, { all: true, verbatim: true }, (err, records) => {
+    if (err || !records?.length) {
+      done(err?.code === "EAI_AGAIN" ? new RetryDownload("Temporary DNS failure.") : new DownloadProblem("DNS lookup failed. Check the host and network."));
+      return;
+    }
+    if (records.some((r) => !publicAddress(r.address))) {
+      done(new DownloadProblem("Blocked non-public DNS answer. Check DNS or proxy settings, or choose a local copy."));
+      return;
+    }
+    const eligible = records.filter((r) => !options.family || r.family === options.family);
+    if (!eligible.length) {
+      done(new DownloadProblem("No compatible public address."));
+      return;
+    }
+    if (options.all) done(null, eligible);
+    else done(null, eligible[0].address, eligible[0].family);
+  });
+}
+function validateMedia(bytes, type, kind) {
+  const mime = type.split(";")[0].trim().toLowerCase();
+  const start = bytes.subarray(0, 16).toString("hex");
+  const tag = (a, b) => bytes.subarray(a, b).toString("latin1");
+  let ext = "";
+  if (kind === "pdf") {
+    if (/^%PDF-[12]\.\d/.test(tag(0, 8)) && /%%EOF\s*$/.test(tag(-1024, bytes.length))) ext = "pdf";
+  } else if (start.startsWith("89504e470d0a1a0a0000000d49484452") && bytes.length > 44 && tag(-8, -4) === "IEND") ext = "png";
+  else if (start.startsWith("ffd8ff") && bytes.length > 16 && bytes.readUInt16BE(bytes.length - 2) === 65497) ext = "jpg";
+  else if (/^GIF8[79]a/.test(tag(0, 6)) && bytes.length > 13 && bytes[bytes.length - 1] === 59) ext = "gif";
+  else if (tag(0, 4) === "RIFF" && tag(8, 15) === "WEBPVP8" && bytes.readUInt32LE(4) + 8 === bytes.length) ext = "webp";
+  else if (bytes.length >= 24 && tag(4, 8) === "ftyp" && /^(avif|avis)$/.test(tag(8, 12)) && bytes.readUInt32BE(0) <= bytes.length) ext = "avif";
+  if (kind === "image" && !ext && (mime === "image/svg+xml" || !mime || mime === "application/octet-stream")) {
+    if (bytes.length > svgLimit) throw new DownloadProblem("SVG exceeds the 2 MiB limit.");
+    try {
+      validateStaticSvg(bytes);
+    } catch {
+      throw new DownloadProblem("Unsupported or unsafe SVG. Choose a static UTF-8 SVG without scripts or external content.");
+    }
+    ext = "svg";
+  }
+  const expected = ext === "pdf" ? "application/pdf" : "image/" + (ext === "jpg" ? "jpeg" : ext === "svg" ? "svg+xml" : ext);
+  if (!ext || mime && mime !== expected && mime !== "application/octet-stream" && !(ext === "jpg" && mime === "image/jpg")) {
+    throw new DownloadProblem("Unsupported, incomplete or mismatched content.");
+  }
+  return ext;
+}
+function svgPath(name2) {
+  try {
+    return /\.svg\/*$/i.test(decodeURIComponent(name2).trim());
+  } catch {
+    return false;
+  }
+}
+async function requestMedia(url, kind, signal, budget) {
+  const expectSvg = kind === "image" && svgPath(url.pathname);
+  for (let hop = 0; hop <= 4; hop++) {
+    checkRemote(url);
+    if (signal.aborted) throw new DownloadProblem("Cancelled.");
+    if (budget.remaining <= 0) throw new DownloadProblem("Batch download limit reached.");
+    const response = await new Promise((resolve, reject2) => {
+      const request = https.request(url, {
+        method: "GET",
+        agent: false,
+        autoSelectFamily: true,
+        lookup: publicLookup,
+        signal,
+        headers: { "Accept-Encoding": "identity", Accept: kind === "pdf" ? "application/pdf" : "image/*" }
+      }, resolve);
+      request.on("error", (e) => {
+        if (e instanceof DownloadProblem) reject2(e);
+        else if (["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"].includes(e.code)) {
+          reject2(new RetryDownload("Temporary network failure."));
+        } else if (/CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY/.test(e.code || "")) {
+          reject2(new DownloadProblem("TLS verification failed. Check the server certificate or proxy."));
+        } else reject2(new DownloadProblem("Connection failed. Check the host or network."));
+      });
+      request.end();
+    });
+    try {
+      const status = response.statusCode;
+      if ([301, 302, 303, 307, 308].includes(status) && response.headers.location) {
+        try {
+          url = new URL(response.headers.location, url);
+        } catch {
+          throw new DownloadProblem("Invalid redirect.");
+        }
+        continue;
+      }
+      if ([502, 503, 504].includes(status)) throw new RetryDownload("HTTP " + status + " after retries.");
+      if (status !== 200) throw new DownloadProblem(Number.isInteger(status) ? "HTTP " + status : "Invalid HTTP response.");
+      const expected = Number(response.headers["content-length"] ?? -1);
+      const type = response.headers["content-type"] || "";
+      const limit = expectSvg || /^image\/svg\+xml\s*(?:;|$)/i.test(type) ? svgLimit : fileLimit;
+      if (expected > limit || expected > budget.remaining) throw new DownloadProblem("Download exceeds size limit.");
+      const chunks = [];
+      let size2 = 0;
+      for await (const chunk of response) {
+        if (signal.aborted) throw new DownloadProblem("Cancelled.");
+        size2 += chunk.length;
+        budget.remaining -= chunk.length;
+        if (size2 > limit || budget.remaining < 0) throw new DownloadProblem("Download exceeds size limit.");
+        chunks.push(chunk);
+      }
+      if (expected >= 0 && size2 !== expected) throw new DownloadProblem("Incomplete download.");
+      const bytes = Buffer.concat(chunks);
+      const ext = validateMedia(bytes, type, kind);
+      if (expectSvg && ext !== "svg") throw new DownloadProblem("Expected a static SVG.");
+      return { bytes, ext };
+    } finally {
+      response.destroy();
+    }
+  }
+  throw new DownloadProblem("Too many redirects.");
+}
+async function downloadMedia(href, kind, signal, budget) {
+  if (signal.aborted) throw new DownloadProblem("Cancelled.");
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  const timer = window.setTimeout(stop, 3e4);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await requestMedia(new URL(href), kind, controller.signal, budget);
+      } catch (e) {
+        if (controller.signal.aborted) throw new DownloadProblem(signal.aborted ? "Cancelled." : "Download timed out.");
+        if (attempt >= 2 || !(e instanceof RetryDownload)) throw e;
+        await new Promise((resolve) => window.setTimeout(resolve, 300 * (attempt + 1)));
+      }
+    }
+  } finally {
+    window.clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
+  }
+}
+async function readLocalCopy(file, kind) {
+  if (!file.size || file.size > fileLimit) throw new DownloadProblem("Choose a nonempty file up to 20 MiB.");
+  const expectSvg = svgPath(file.name || "") || file.type === "image/svg+xml";
+  if (expectSvg && file.size > svgLimit) throw new DownloadProblem("SVG exceeds the 2 MiB limit.");
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (bytes.length !== file.size) throw new DownloadProblem("Local file changed. Select it again.");
+  const ext = validateMedia(bytes, file.type, kind);
+  if (expectSvg && ext !== "svg") throw new DownloadProblem("Expected a static SVG.");
+  return { bytes, ext };
+}
+
 // src/attachments/RemoteLinks.ts
 var posix = require("path").posix;
 function referenceKey(label) {
@@ -8093,10 +7794,1641 @@ function attachmentName(href, ext, digest2) {
   return stem + "-" + digest2.slice(0, 10) + "." + ext;
 }
 
-// src/attachments/RemoteAttachments.ts
-var fs4 = require("fs");
-var crypto = require("crypto");
+// src/attachments/AttachmentReferences.ts
+var key = (s) => s.normalize("NFC").toLowerCase();
+var basename = (s) => s.slice(s.lastIndexOf("/") + 1);
+function isDrawing(source2, text) {
+  return /\.(canvas|excalidraw)(\.(md|markdown))?$/i.test(source2) || /^[\t ]*["']?excalidraw-plugin["']?[\t ]*:/mi.test(text);
+}
+function decode(s) {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s.replace(/(?:%[0-9a-f]{2})+/gi, (part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    });
+  }
+}
+function relative(source2, target) {
+  const parts = target.startsWith("/") ? [] : source2.split("/").slice(0, -1);
+  for (const part of target.split("/")) {
+    if (part === "..") parts.pop();
+    else if (part && part !== ".") parts.push(part);
+  }
+  return parts.join("/");
+}
+var AttachmentReferences = class {
+  constructor(paths, cache, observe) {
+    this.cache = cache;
+    this.observe = observe;
+    this.names = /* @__PURE__ */ new Map();
+    this.paths = /* @__PURE__ */ new Set();
+    this.lengths = /* @__PURE__ */ new Set();
+    this.findings = /* @__PURE__ */ new Map();
+    this.currentSource = "";
+    for (const target of paths) {
+      const name2 = key(basename(target));
+      this.lengths.add(name2.length);
+      const group = this.names.get(name2) || [];
+      group.push(target);
+      this.names.set(name2, group);
+      this.paths.add(target);
+    }
+  }
+  get(target) {
+    return this.findings.get(target);
+  }
+  mark(target, category, reason) {
+    this.observe?.(target, this.currentSource, category);
+    const old = this.findings.get(target);
+    if (!old || category === "Referenced" || category === "Protected" && old.category === "Uncertain") {
+      this.findings.set(target, { category, reason });
+    }
+  }
+  resolve(source2, raw, kind) {
+    if (/^(?:https?:|data:|mailto:|\/\/)/i.test(raw.trim())) return;
+    if (this.paths.has(raw)) this.mark(raw, kind, source2);
+    const link = raw.trim().split(/[|#?]/, 1)[0].replace(/\\([ ()[\]#])/g, "$1").replace(/\\/g, "/");
+    for (const candidate of /* @__PURE__ */ new Set([raw, link, decode(link).trim()])) {
+      this.resolveCandidate(source2, candidate, kind);
+    }
+  }
+  resolveCandidate(source2, decoded, kind) {
+    if (!decoded) return;
+    const candidates2 = this.names.get(key(basename(decoded))) || [];
+    const resolved = this.cache.getFirstLinkpathDest(decoded, source2)?.path;
+    if (resolved && this.paths.has(resolved)) this.mark(resolved, kind, source2);
+    if (!candidates2.length) return;
+    const direct = key(decoded.replace(/^\//, ""));
+    const local = key(relative(source2, decoded));
+    const matches = candidates2.filter((p) => key(p) === local || key(p) === direct);
+    const ambiguous = candidates2.length > 1 && !decoded.includes("/");
+    for (const p of candidates2) {
+      if (ambiguous || matches.length > 1) {
+        this.mark(p, "Uncertain", "Ambiguous name in " + source2);
+      } else if (matches.includes(p) || !decoded.includes("/") && candidates2.length === 1) {
+        this.mark(p, kind, source2);
+      } else if (!matches.length && !resolved) {
+        this.mark(p, "Uncertain", "Unresolved path in " + source2);
+      }
+    }
+  }
+  add(file, text, projected = false) {
+    const source2 = this.currentSource = file.path;
+    const drawing = isDrawing(source2, text);
+    const kind = drawing ? "Protected" : "Referenced";
+    if (/\.(canvas|excalidraw)$/i.test(source2)) {
+      const data = JSON.parse(text);
+      if (!data || typeof data !== "object" || /\.canvas$/i.test(source2) && !Array.isArray(data.nodes)) {
+        throw new Error("Cannot inspect drawing: " + source2);
+      }
+      for (const node of data.nodes || []) {
+        if (typeof node.file === "string") this.resolve(source2, node.file, "Protected");
+        if (typeof node.text === "string") this.readLinks(source2, node.text, "Protected");
+      }
+    } else if (!projected) {
+      const meta2 = this.cache.getFileCache(file);
+      if (!meta2 && /\.md$/i.test(source2)) throw new Error("Waiting for the Markdown index: " + source2);
+      for (const target of Object.keys(this.cache.resolvedLinks[source2] || {})) {
+        if (this.paths.has(target)) this.mark(target, kind, source2);
+      }
+      for (const link of [...meta2?.links || [], ...meta2?.embeds || [], ...meta2?.frontmatterLinks || []]) {
+        this.resolve(source2, link.link, kind);
+      }
+      for (const link of Object.keys(this.cache.unresolvedLinks[source2] || {})) this.resolve(source2, link, "Uncertain");
+    }
+    this.readLinks(source2, text, kind);
+  }
+  readLinks(source2, text, kind) {
+    const patterns = [
+      /\[\[([^\]\n]+)\]\]/g,
+      /\]\(\s*(?:<([^>\n]+)>|((?:\\.|\([^()\n]*\)|[^()\\\n])+?)(?:\s+["'][^"']*["'])?\s*\))/g,
+      /^\s*\[[^\]\n]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm,
+      /\b(?:src|href|poster|data)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi,
+      /\burl\(\s*["']?([^"')\n]+)["']?\s*\)/gi
+    ];
+    const normalized = decodeHTMLStrict(text);
+    if (normalized !== text) this.protectNames(source2, key(text));
+    for (const pattern of patterns) {
+      for (const m of normalized.matchAll(pattern)) this.resolve(source2, m[1] || m[2] || m[3] || "", kind);
+    }
+    const yaml = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(normalized);
+    if (yaml) for (const m of yaml[1].matchAll(/^[ \t]*(?:[^:\n]+:|-)[ \t]*["']?([^"'\n]+?)["']?[ \t]*$/gm)) {
+      this.resolve(source2, m[1], "Protected");
+    }
+    const literal2 = normalized.replace(/https?:\/\/[^\s<>"\x27\])]+/gi, " ");
+    for (const raw of /* @__PURE__ */ new Set([literal2, decode(literal2)])) this.protectNames(source2, key(raw.replace(/\\([ ()[\]#])/g, "$1")));
+  }
+  protectNames(source2, raw) {
+    for (const m of raw.matchAll(/\.[a-z0-9]{2,5}\b/g)) {
+      const end = m.index + m[0].length;
+      for (const length of this.lengths) {
+        if (length > end) continue;
+        const group = this.names.get(raw.slice(end - length, end));
+        if (group) for (const path7 of group) this.mark(path7, "Uncertain", "Possible reference in " + source2);
+      }
+    }
+  }
+};
+
+// src/attachments/ImageEdits.ts
+var fs2 = require("fs");
+var path = require("path");
+var imagePattern = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i;
+var digest = (text) => require("crypto").createHash("sha256").update(text).digest("hex");
+function imageSpans(text) {
+  const start = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text)?.[0].length || 0;
+  const body = text.slice(start);
+  const tree = parser.parse(body);
+  const excluded = excludedRanges(body, tree);
+  const result = [];
+  function add(from, to, raw) {
+    if (excluded.some(([a, b]) => a < to && b > from)) return;
+    const target = decodeHTMLStrict(raw.trim().replace(/\\([ ()[\]#])/g, "$1"));
+    if (!/^https?:\/\//i.test(target) && (!imagePattern.test(target.split(/[?#]/)[0]) || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(target))) return;
+    result.push({ from: from + start, to: to + start, target });
+  }
+  tree.iterate({ enter(node) {
+    const { from, to, name: name2 } = node;
+    if (name2 === "Image") {
+      const wiki = /^!\[\[([^\]\n|]+?)(?:\\?\|[^\]\n]*)?\]\]$/.exec(body.slice(from, to));
+      const url = node.node.getChild("URL");
+      if (wiki) add(from, to, wiki[1]);
+      else if (url) add(from, to, body.slice(url.from, url.to).replace(/^<|>$/g, ""));
+      return false;
+    }
+    if (name2 === "HTMLTag" || name2 === "HTMLBlock") {
+      const html = body.slice(from, to);
+      if (/<!--|<(script|style|pre|code|textarea)\b/i.test(html)) return false;
+      for (const m of html.matchAll(/<img\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
+        const src = /\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(m[0]);
+        if (src) add(from + m.index, from + m.index + m[0].length, src[1] || src[2] || src[3]);
+      }
+      return false;
+    }
+  } });
+  return result;
+}
+function patchFor(name2, text, spans) {
+  let after = "", end = 0;
+  const removed = spans.map(({ from, to }) => {
+    if (from < end || to <= from || to > text.length) throw new Error("Invalid image position.");
+    after += text.slice(end, from);
+    end = to;
+    return { from, raw: text.slice(from, to) };
+  });
+  after += text.slice(end);
+  return { patch: { name: name2, before: digest(text), after: digest(after), removed }, after };
+}
+function transform(text, patch, restore) {
+  if (digest(text) !== (restore ? patch.after : patch.before)) throw new Error("Note changed: " + patch.name);
+  const items = restore ? patch.removed : [...patch.removed].reverse();
+  for (const { from, raw } of items) {
+    if (from > text.length || !restore && text.slice(from, from + raw.length) !== raw) throw new Error("Image position changed.");
+    text = text.slice(0, from) + (restore ? raw : "") + text.slice(restore ? from : from + raw.length);
+  }
+  if (digest(text) !== (restore ? patch.before : patch.after)) throw new Error("Invalid image record.");
+  if (restore) {
+    const spans = imageSpans(text);
+    if (!items.every(({ from, raw }) => spans.some((s) => s.from === from && s.to === from + raw.length)))
+      throw new Error("Invalid image markup.");
+  }
+  return text;
+}
+function safeNote(host, name2) {
+  if (!/\.(md|markdown)$/i.test(name2) || isDrawing(name2, "")) throw new Error("Unsupported note.");
+  const stamp = standaloneStamp(host, name2);
+  let dir = host.root;
+  for (const part of name2.split("/").slice(0, -1)) {
+    dir = path.join(dir, part);
+    if (fs2.lstatSync(path.join(dir, ".git"), { throwIfNoEntry: false })) throw new Error("Nested repository.");
+  }
+  return stamp;
+}
+async function editorsReady(host) {
+  for (let i = 0; ; i++) {
+    try {
+      host.checkReady();
+      return;
+    } catch (e) {
+      if (i >= 20 || !/Unsaved editor/.test(e.message)) throw e;
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+  }
+}
+async function editNotes(host, patches, restore, signal, commit) {
+  const { vault } = host.app;
+  const changes = [];
+  for (const patch of patches) {
+    const file = vault.getAbstractFileByPath(patch.name);
+    if (!file || signal.aborted) throw new Error("Missing note or cancelled.");
+    const stamp = safeNote(host, patch.name);
+    const text = await vault.read(file);
+    if (isDrawing(file.path, text)) throw new Error("Drawing notes are protected.");
+    transform(text, patch, restore);
+    changes.push({ file, stamp, patch });
+  }
+  const applied = [];
+  const write = async (item, rollback = false) => {
+    const { file, stamp, patch } = item;
+    await editorsReady(host);
+    await vault.process(file, (text) => {
+      host.checkReady();
+      const current = safeNote(host, patch.name);
+      if (file.path !== patch.name || vault.getAbstractFileByPath(patch.name) !== file || !rollback && (current !== stamp || signal.aborted)) throw new Error("Note changed or cancelled.");
+      return transform(text, patch, rollback ? !restore : restore);
+    });
+  };
+  try {
+    for (const change of changes) {
+      await write(change);
+      applied.push(change);
+    }
+    await editorsReady(host);
+    if (signal.aborted) throw new Error("Cancelled.");
+    await commit();
+  } catch (e) {
+    const failed = [];
+    for (const item of applied.reverse()) {
+      try {
+        await write(item, true);
+      } catch {
+        failed.push(item.patch.name);
+      }
+    }
+    if (failed.length) throw new Error("Rollback incomplete. Check " + failed.join(", "));
+    throw e;
+  }
+}
+
+// src/attachments/AttachmentFolders.ts
+var fs3 = require("fs");
 var path2 = require("path");
+function attachmentRoot(host) {
+  const setting = host.app.vault.getConfig?.("attachmentFolderPath");
+  if (typeof setting !== "string" || !setting || setting === "/" || setting === "." || setting.startsWith("./")) return "attachments";
+  const parts = [];
+  for (const part of setting.replace(/\/+$/, "").split("/")) {
+    if (/[{}$]/.test(part)) break;
+    if (!part || part.startsWith(".") || /[\\:]/.test(part)) return "attachments";
+    parts.push(part);
+  }
+  return parts.join("/") || "attachments";
+}
+function folderIdentity(info) {
+  return [info.dev, info.ino, info.birthtimeMs].join(":");
+}
+function folderPlan(folders, moved) {
+  const gone = new Set(moved?.map((name2) => name2.normalize("NFC")));
+  const plan = [];
+  for (let i = folders.length - 1; i >= 0; i--) {
+    const folder = folders[i];
+    if (moved && !folder.children.length) continue;
+    if (folder.children.every((child) => gone.has((folder.path + "/" + child).normalize("NFC")))) {
+      gone.add(folder.path.normalize("NFC"));
+      plan.push(folder);
+    }
+  }
+  return plan;
+}
+function checkedDirectory(host, name2, root) {
+  if (!name2.startsWith(root + "/") || !visiblePath(host, name2) || /[\\:]/.test(name2))
+    throw new Error("Outside the attachment folder.");
+  const absolute = host.checkedPath(name2);
+  let prefix = "";
+  for (const part of name2.split("/")) {
+    prefix = prefix ? prefix + "/" + part : part;
+    const dir = host.checkedPath(prefix);
+    const info = fs3.lstatSync(dir, { throwIfNoEntry: false });
+    if (info && !info.isDirectory()) throw new Error("Unsafe folder.");
+    if (info && fs3.lstatSync(path2.join(dir, ".git"), { throwIfNoEntry: false }))
+      throw new Error("Nested repository.");
+  }
+  return absolute;
+}
+async function removeFolders(host, folders, signal, progress, notePaths) {
+  const removed = [], skipped = [];
+  const root = attachmentRoot(host);
+  const ordered = [...folders].sort((a, b) => b.path.split("/").length - a.path.split("/").length);
+  for (const [i, folder] of ordered.entries()) {
+    if (i && i % 32 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+    progress("Removing empty folders \xB7 " + (i + 1) + " / " + ordered.length);
+    if (signal.aborted) break;
+    host.checkReady(notePaths);
+    try {
+      const absolute = checkedDirectory(host, folder.path, root);
+      const info = fs3.lstatSync(absolute);
+      if (!info.isDirectory() || folderIdentity(info) !== folder.identity || fs3.readdirSync(absolute).length)
+        throw new Error("Changed or not empty.");
+      fs3.rmdirSync(absolute);
+      removed.push(folder.path);
+    } catch (e) {
+      skipped.push(folder.path + " \xB7 " + e.message);
+    }
+  }
+  return { removed, skipped };
+}
+function ensureRestoreParents(host, name2) {
+  const root = attachmentRoot(host);
+  let prefix = "";
+  for (const part of name2.split("/").slice(0, -1)) {
+    prefix = prefix ? prefix + "/" + part : part;
+    const dir = host.checkedPath(prefix);
+    if (!fs3.lstatSync(dir, { throwIfNoEntry: false })) {
+      checkedDirectory(host, prefix, root);
+      fs3.mkdirSync(dir);
+    }
+    if (!fs3.lstatSync(dir).isDirectory() || fs3.lstatSync(path2.join(dir, ".git"), { throwIfNoEntry: false }))
+      throw new Error("Unsafe or nested repository folder.");
+  }
+}
+
+// src/git/restore.ts
+var fs4 = require("fs");
+var { createHash } = require("crypto");
+var { spawn } = require("child_process");
+var RestoreSafetyError = class extends Error {
+  constructor(message, backupPath) {
+    super(message);
+    this.backupPath = backupPath;
+  }
+};
+function fileStamp(stat2) {
+  if (!stat2.isFile()) throw new Error("Target is not a regular file.");
+  return [stat2.dev, stat2.ino, stat2.mode, stat2.size, stat2.ctimeMs, stat2.mtimeMs].join(":");
+}
+function verifyTarget(absolute, snapshot) {
+  if (snapshot.exists && snapshot.stamp !== fileStamp(fs4.lstatSync(absolute))) {
+    throw new Error("File changed before replacement. Review and retry.");
+  }
+}
+function sameFile(a, b) {
+  return a.isFile() && b.isFile() && a.dev === b.dev && a.ino === b.ino && a.mode === b.mode && a.size === b.size && a.ctimeMs === b.ctimeMs && a.mtimeMs === b.mtimeMs;
+}
+async function restoreSnapshot(absolute, blobId) {
+  let stat2;
+  try {
+    stat2 = fs4.lstatSync(absolute);
+  } catch (error) {
+    if (error?.code !== "ENOENT" || blobId) throw error;
+    return { exists: false, stamp: null, sha256: null, dev: null, ino: null, mode: null };
+  }
+  if (!stat2.isFile()) throw new Error("Target is not a regular file.");
+  const handle = await fs4.promises.open(absolute, fs4.constants.O_RDONLY | (fs4.constants.O_NOFOLLOW || 0));
+  try {
+    const before = await handle.stat();
+    if (!sameFile(stat2, before)) throw new Error("File changed before verification.");
+    const digest2 = createHash("sha256");
+    const gitDigest = blobId && createHash(blobId.length === 40 ? "sha1" : "sha256").update(`blob ${before.size}\0`);
+    const chunk = Buffer.allocUnsafe(256 * 1024);
+    let total2 = 0;
+    while (total2 < before.size) {
+      const { bytesRead } = await handle.read(chunk, 0, Math.min(chunk.length, before.size - total2), total2);
+      if (!bytesRead) throw new Error("File changed during verification.");
+      total2 += bytesRead;
+      const bytes = chunk.subarray(0, bytesRead);
+      digest2.update(bytes);
+      gitDigest?.update(bytes);
+    }
+    if (!sameFile(before, await handle.stat()) || !sameFile(before, fs4.lstatSync(absolute))) {
+      throw new Error("File changed during verification.");
+    }
+    if (gitDigest && gitDigest.digest("hex") !== blobId) throw new Error("Restored content does not match the Git blob.");
+    return { exists: true, stamp: fileStamp(before), sha256: digest2.digest("hex"), dev: before.dev, ino: before.ino, mode: before.mode & 511 };
+  } finally {
+    await handle.close();
+  }
+}
+async function writeRestoreBlob(executable, cwd, blobId, handle) {
+  await new Promise((resolve, reject2) => {
+    const child = spawn(executable, ["cat-file", "blob", blobId], {
+      cwd,
+      windowsHide: true,
+      stdio: ["ignore", handle.fd, "pipe"]
+    });
+    let diagnostic = "";
+    child.stderr.on("data", (chunk) => {
+      if (diagnostic.length < 4096) diagnostic += chunk.toString("utf8").slice(0, 4096 - diagnostic.length);
+    });
+    child.once("error", reject2);
+    child.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject2(new Error(diagnostic.trim() || "Git failed while restoring file content."));
+    });
+  });
+  await handle.sync();
+}
+function verifyRestoreTemp(absolute, verified) {
+  if (!sameFile(verified, fs4.lstatSync(absolute))) throw new Error("Restore temporary file changed.");
+}
+
+// src/attachments/CleanupHistory.ts
+var fs5 = require("fs");
+var path3 = require("path");
+var id = () => require("crypto").randomBytes(16).toString("hex");
+var validId = /^[a-f0-9]{32}$/;
+var indexedId = /^(\d{13})-([a-f0-9]{32})-[a-f0-9]{32}(?:-notes)?$/;
+var managed = ".trash/vault-version-control/";
+function destination(entry) {
+  return managed + entry.batch + "/" + entry.path;
+}
+function candidates(name2) {
+  return [.../* @__PURE__ */ new Set([".trash/" + name2, ".trash/" + path3.posix.basename(name2)])];
+}
+function stat(file) {
+  return fs5.lstatSync(file, { throwIfNoEntry: false });
+}
+var CleanupHistory = class {
+  constructor(host) {
+    this.host = host;
+    this.folder = host.app.vault.configDir + "/plugins/vault-version-control/cleanup-history";
+  }
+  start(notesOnly = false) {
+    const dir = this.host.checkedPath(this.folder);
+    fs5.mkdirSync(dir, { recursive: true, mode: 448 });
+    this.host.checkedPath(this.folder + "/check");
+    const batch = id();
+    if (notesOnly) return batch;
+    const folder = managed + batch;
+    this.host.checkedPath(folder + "/check");
+    fs5.mkdirSync(this.host.checkedPath(folder), { recursive: true, mode: 448 });
+    return batch;
+  }
+  file(key2) {
+    if (!validId.test(key2) && !indexedId.test(key2)) throw new Error("Invalid cleanup ID.");
+    return this.host.checkedPath(this.folder + "/" + key2 + ".json");
+  }
+  async write(entry, initial = false) {
+    const target = this.file(entry.id);
+    if (require("buffer").Buffer.byteLength(JSON.stringify(entry)) > 2 * 1024 * 1024 - 1024) throw new Error("Too many references for one cleanup.");
+    const temp = target + "." + id() + ".tmp";
+    const handle = await fs5.promises.open(temp, "wx", 384);
+    try {
+      try {
+        await handle.writeFile(JSON.stringify(entry) + "\n");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      this.file(entry.id);
+      if (initial) {
+        fs5.linkSync(temp, target);
+        fs5.unlinkSync(temp);
+      } else fs5.renameSync(temp, target);
+    } catch (error) {
+      try {
+        fs5.unlinkSync(temp);
+      } catch {
+      }
+      throw error;
+    }
+  }
+  read(key2) {
+    const file = this.file(key2);
+    const info = stat(file);
+    if (!info?.isFile() || info.nlink !== 1 || info.size > 2 * 1024 * 1024) throw new Error("Unsafe cleanup record.");
+    const entry = JSON.parse(fs5.readFileSync(file, "utf8"));
+    const name2 = entry?.path;
+    const index = indexedId.exec(key2);
+    const grouped = key2.endsWith("-notes");
+    const note = grouped && typeof name2 === "string" && /\.(md|markdown)$/i.test(name2);
+    if (grouped ? !Number.isSafeInteger(entry.noteBatch) || entry.noteBatch < 1 || entry.notesOnly || entry.patches || entry.trash !== destination(entry) : entry?.noteBatch !== void 0) throw new Error("Invalid note batch.");
+    if (entry?.patches !== void 0 && (!Array.isArray(entry.patches) || !entry.patches.length || entry.patches.some((p) => typeof p?.name !== "string" || !visiblePath(this.host, p.name) || !/\.(md|markdown)$/i.test(p.name) || !/^[a-f0-9]{64}$/.test(p.before) || !/^[a-f0-9]{64}$/.test(p.after) || !Array.isArray(p.removed) || !p.removed.length || p.removed.some((r) => !Number.isSafeInteger(r?.from) || r.from < 0 || typeof r.raw !== "string" || !r.raw)))) throw new Error("Invalid reference record.");
+    if (index && (entry?.time !== Number(index[1]) || entry?.batch !== index[2]) || entry?.id !== key2 || !validId.test(entry.batch) || !Number.isSafeInteger(entry.time) || typeof name2 !== "string" || (entry.notesOnly ? !entry.patches || entry.path !== entry.patches[0].name || entry.trash !== "" || entry.size !== 0 : !note && !attachmentPattern.test(name2)) || /[\\:\0]/.test(name2) || !visiblePath(this.host, name2) || !(note && entry.git === "Modified") && !["Tracked", "Ignored", "Untracked", "No repository"].includes(entry.git) || !Number.isSafeInteger(entry.size) || entry.size < 0 || !/^[0-9a-f]{64}$/.test(entry.digest) || !["pending", "moved", "restored"].includes(entry.state) || !entry.notesOnly && entry.state !== "pending" && entry.trash !== destination(entry) && !candidates(name2).includes(entry.trash)) {
+      throw new Error("Invalid cleanup record.");
+    }
+    return entry;
+  }
+  index() {
+    const dir = path3.dirname(this.file("0".repeat(32)));
+    const keys = [];
+    let invalid = 0;
+    if (stat(dir)) for (const name2 of fs5.readdirSync(dir)) {
+      if (!name2.endsWith(".json")) continue;
+      const key2 = name2.slice(0, -5);
+      const match = indexedId.exec(key2);
+      if (match) keys.push({ id: key2, time: Number(match[1]), batch: match[2], noteBatch: key2.endsWith("-notes") });
+      else {
+        try {
+          const { id: id2, time, batch } = this.read(key2);
+          keys.push({ id: id2, time, batch });
+        } catch {
+          invalid++;
+        }
+      }
+    }
+    return { keys: keys.sort((a, b) => b.time - a.time), invalid };
+  }
+  load(keys) {
+    const records = [];
+    for (const key2 of keys) {
+      try {
+        const entry = this.read(key2.id);
+        if (entry.batch === key2.batch && entry.time === key2.time) records.push(entry);
+      } catch {
+      }
+    }
+    return { records, invalid: keys.length - records.length };
+  }
+  async prepare(batch, row) {
+    if (/[\\:\0]/.test(row.path)) throw new Error("Unsupported attachment path.");
+    const snapshot = await restoreSnapshot(this.host.checkedPath(row.path));
+    if (!snapshot.sha256) throw new Error("Attachment missing.");
+    const time = Date.now();
+    const record = {
+      batch,
+      id: time + "-" + batch + "-" + id(),
+      time,
+      path: row.path,
+      size: row.size,
+      git: row.git,
+      digest: snapshot.sha256,
+      state: "pending",
+      trash: managed + batch + "/" + row.path,
+      stamp: ""
+    };
+    return record;
+  }
+  async beginNotes(patches) {
+    const batch = this.start(true), time = Date.now();
+    const record = {
+      batch,
+      id: time + "-" + batch + "-" + id(),
+      time,
+      path: patches[0].name,
+      patches,
+      notesOnly: true,
+      size: 0,
+      git: "No repository",
+      digest: patches[0].before,
+      state: "pending",
+      trash: "",
+      stamp: ""
+    };
+    await this.write(record, true);
+    return record;
+  }
+  async finishNotes(record) {
+    await this.write({ ...record, state: "moved" });
+  }
+  async begin(record) {
+    const target = this.host.checkedPath(destination(record));
+    fs5.mkdirSync(path3.dirname(target), { recursive: true, mode: 448 });
+    await this.write(record, true);
+  }
+  async discardPending(record) {
+    if (record.state !== "pending" || JSON.stringify(this.read(record.id)) !== JSON.stringify(record))
+      throw new Error("Cleanup record changed.");
+    fs5.unlinkSync(this.file(record.id));
+  }
+  // Exclusive creation, even when a destination appears after review. An
+  // interruption between link and unlink leaves both paths for manual recovery.
+  transfer(record) {
+    this.relocate(record.path, destination(record));
+  }
+  async reverseTransfer(record) {
+    const trash = destination(record);
+    const copy = await restoreSnapshot(this.host.checkedPath(trash));
+    const file = this.host.checkedPath(trash);
+    if (copy.sha256 !== record.digest || stat(file)?.nlink !== 1 || stat(this.host.checkedPath(record.path)))
+      throw new Error("Rollback incomplete. Inspect the original image and trash.");
+    verifyTarget(file, copy);
+    this.relocate(trash, record.path);
+    this.prune(trash);
+  }
+  async rollbackNotes(records, moved) {
+    const failed = [];
+    for (let i = records.length - 1; i >= 0; i--) {
+      const record = records[i];
+      try {
+        if (i < moved) await this.reverseTransfer(record);
+        const saved = this.read(record.id);
+        if (saved.digest !== record.digest || saved.path !== record.path || stat(this.host.checkedPath(record.trash)))
+          throw new Error("Check both paths.");
+        fs5.unlinkSync(this.file(record.id));
+        this.prune(record.trash);
+      } catch {
+        failed.push(record.path);
+      }
+    }
+    if (failed.length) throw new Error("Rollback incomplete. Check .trash and recovery records: " + failed.join(", "));
+  }
+  relocate(origin, dest) {
+    const from = this.host.checkedPath(origin);
+    const to = this.host.checkedPath(dest);
+    fs5.linkSync(from, to);
+    const source2 = stat(this.host.checkedPath(origin));
+    const copy = stat(this.host.checkedPath(dest));
+    if (!source2?.isFile() || source2.nlink !== 2 || copy?.dev !== source2.dev || copy?.ino !== source2.ino) {
+      throw new Error("Concurrent change. Inspect both paths.");
+    }
+    fs5.unlinkSync(from);
+  }
+  async finish(record) {
+    const file = this.host.checkedPath(destination(record));
+    const snapshot = await restoreSnapshot(file);
+    verifyTarget(this.host.checkedPath(destination(record)), snapshot);
+    if (stat(this.host.checkedPath(record.path)) || snapshot.sha256 !== record.digest || stat(file).nlink !== 1)
+      throw new Error("Trash copy changed. Inspect .trash manually.");
+    await this.write({ ...record, state: "moved", stamp: snapshot.stamp });
+  }
+  prune(name2) {
+    if (!name2.startsWith(managed)) return;
+    let dir = path3.posix.dirname(name2);
+    while (dir.startsWith(managed)) {
+      try {
+        fs5.rmdirSync(this.host.checkedPath(dir));
+      } catch {
+        break;
+      }
+      dir = path3.posix.dirname(dir);
+    }
+  }
+  // Never infer ownership from a filename. Unrecorded private batches,
+  // interrupted moves and ambiguous journals must not enter the legacy purge.
+  async inventory(cancelled) {
+    const { keys, invalid } = this.index();
+    let unreadable = invalid;
+    const owned = [], other = [];
+    const reserved = /* @__PURE__ */ new Set();
+    const restored = [];
+    const normalize = (s) => s.normalize("NFC").toLowerCase();
+    let skipped = 0;
+    for (let i = 0; i < keys.length; i += 50) {
+      if (cancelled()) return;
+      const page = this.load(keys.slice(i, i + 50));
+      unreadable += page.invalid;
+      for (const entry of page.records) {
+        if (entry.state === "restored" || entry.notesOnly && entry.state === "moved") {
+          restored.push(entry);
+          continue;
+        }
+        if (entry.state === "pending") {
+          candidates(entry.path).forEach((p) => reserved.add(normalize(p)));
+          skipped++;
+          continue;
+        }
+        reserved.add(normalize(entry.trash));
+        try {
+          const info = stat(this.host.checkedPath(entry.trash));
+          if (info?.isFile() && info.nlink === 1 && info.size === entry.size && fileStamp(info) === entry.stamp)
+            owned.push({ path: entry.trash, size: entry.size, stamp: entry.stamp, record: entry });
+          else skipped++;
+        } catch {
+          skipped++;
+        }
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    }
+    const dirs = [".trash"];
+    let seen = 0;
+    while (!unreadable && dirs.length) {
+      const dir = dirs.pop();
+      const absolute = this.host.checkedPath(dir);
+      if (!stat(absolute)?.isDirectory()) continue;
+      for (const name2 of fs5.readdirSync(absolute)) {
+        if (++seen % 100 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+        if (cancelled()) return;
+        const relative2 = dir + "/" + name2;
+        if (name2.startsWith(".") || /[\\:\0]/.test(name2) || normalize(relative2) === managed.slice(0, -1) || reserved.has(normalize(relative2))) continue;
+        const info = stat(this.host.checkedPath(relative2));
+        if (info?.isDirectory()) dirs.push(relative2);
+        else if (info?.isFile() && info.nlink === 1 && attachmentPattern.test(name2))
+          other.push({ path: relative2, size: info.size, stamp: fileStamp(info) });
+      }
+    }
+    return { owned, other, restored, skipped, unreadable };
+  }
+  async purge(items, restored, progress) {
+    const errors = [];
+    let removed = 0, bytes = 0, cleared = 0;
+    const result = await this.host.batch.run([0], async (_, signal) => {
+      this.host.checkReady();
+      const current = await this.inventory(() => signal.aborted);
+      if (!current || signal.aborted) return;
+      const allowed = new Map([...current.owned, ...current.other].map((item) => [item.path, item]));
+      const forget = (record) => {
+        if (JSON.stringify(this.read(record.id)) !== JSON.stringify(record)) throw new Error("Record changed.");
+        fs5.unlinkSync(this.file(record.id));
+        cleared++;
+      };
+      for (const [i, item] of items.entries()) {
+        progress("Permanently deleting " + (i + 1) + " / " + items.length + " \xB7 " + item.path);
+        if (signal.aborted) return;
+        this.host.checkReady();
+        try {
+          const fresh = allowed.get(item.path);
+          if (!fresh || JSON.stringify(fresh) !== JSON.stringify(item)) throw new Error("Trash entry changed.");
+          const record = item.record;
+          if (record) {
+            const copy = await restoreSnapshot(this.host.checkedPath(item.path));
+            if (copy.sha256 !== record.digest || JSON.stringify(this.read(record.id)) !== JSON.stringify(record))
+              throw new Error("Copy or record changed.");
+          }
+          if (signal.aborted) return;
+          const file = this.host.checkedPath(item.path);
+          const info = stat(file);
+          if (!info?.isFile() || info.nlink !== 1 || fileStamp(info) !== item.stamp) throw new Error("File changed.");
+          fs5.unlinkSync(file);
+          removed++;
+          bytes += item.size;
+          if (record) {
+            forget(record);
+            this.prune(item.path);
+          }
+        } catch (e) {
+          errors.push(item.path + " \xB7 " + e.message);
+        }
+        if (i % 50 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+      }
+      for (const entry of restored) {
+        if (signal.aborted) return;
+        try {
+          if (entry.state === "restored" || entry.notesOnly && entry.state === "moved") forget(entry);
+        } catch (e) {
+          errors.push(entry.path + " \xB7 " + e.message);
+        }
+      }
+    });
+    if (result.cancelled) errors.push("Cancelled.");
+    return { removed, bytes, cleared, errors };
+  }
+  async restoreNoteBatch(entries, git, signal) {
+    const first = entries[0];
+    const states = /* @__PURE__ */ new Map();
+    if (entries.length !== first.noteBatch || new Set(entries.map((r) => r.path)).size !== entries.length)
+      throw new Error("Incomplete note batch. Check Trash.");
+    for (const entry of entries) {
+      if (signal.aborted || entry.batch !== first.batch || entry.noteBatch !== entries.length || entry.state !== "moved" || JSON.stringify(this.read(entry.id)) !== JSON.stringify(entry))
+        throw new Error("Batch changed. Reopen Trash.");
+      if (stat(this.host.checkedPath(entry.path)) || this.host.app.vault.getAbstractFileByPath(entry.path))
+        throw new Error("Original path occupied: " + entry.path);
+      const copy = await restoreSnapshot(this.host.checkedPath(entry.trash));
+      if (copy.sha256 !== entry.digest || copy.stamp !== entry.stamp) throw new Error("Trash copy changed: " + entry.path);
+      const outside = entry.git === "Ignored" || entry.git === "Untracked";
+      if (outside && await this.host.ignoredPath(entry.path) !== (entry.git === "Ignored"))
+        throw new Error("Git ignore rules changed.");
+      const state = git(entry.path);
+      states.set(entry.path, state);
+      if (state !== (outside ? "Untracked" : entry.git) && !(entry.git === "Tracked" && state === "Modified"))
+        throw new Error("Git status changed: " + entry.path);
+    }
+    this.host.checkReady(new Set(entries.map((entry) => entry.path)));
+    if (signal.aborted) throw new Error("Restore cancelled.");
+    for (const entry of entries) {
+      const info = stat(this.host.checkedPath(entry.trash));
+      if (!info || info.nlink !== 1 || fileStamp(info) !== entry.stamp || git(entry.path) !== states.get(entry.path) || stat(this.host.checkedPath(entry.path)) || this.host.app.vault.getAbstractFileByPath(entry.path))
+        throw new Error("Restore target changed: " + entry.path);
+      ensureRestoreParents(this.host, entry.path);
+    }
+    const moved = [];
+    const movedStamps = /* @__PURE__ */ new Map();
+    try {
+      for (const entry of entries) {
+        this.relocate(entry.trash, entry.path);
+        moved.push(entry);
+        movedStamps.set(entry.path, fileStamp(stat(this.host.checkedPath(entry.path))));
+      }
+    } catch (error) {
+      const failed = [];
+      for (const entry of moved.reverse()) {
+        try {
+          const file = this.host.checkedPath(entry.path);
+          const info = stat(file);
+          if (!info || info.nlink !== 1 || fileStamp(info) !== movedStamps.get(entry.path))
+            throw new Error("File changed.");
+          this.relocate(entry.path, entry.trash);
+        } catch {
+          failed.push(entry.path);
+        }
+      }
+      for (const entry of moved) {
+        if (failed.includes(entry.path)) continue;
+        await this.write({ ...entry, stamp: fileStamp(stat(this.host.checkedPath(entry.trash))) });
+      }
+      if (failed.length) throw new Error("Rollback incomplete. Inspect both paths: " + failed.join(", "));
+      throw error;
+    }
+    for (const entry of entries) {
+      await this.write({ ...entry, state: "restored" });
+      this.prune(entry.trash);
+    }
+  }
+  async undo(entries, progress) {
+    const restored = [], errors = [];
+    const result = await this.host.batch.run([0], async (_, signal) => {
+      const noteBatch = entries.some((entry) => entry.noteBatch);
+      this.host.checkReady(noteBatch ? new Set(entries.map((entry) => entry.path)) : void 0);
+      const git = await this.host.gitStates();
+      if (noteBatch) {
+        try {
+          progress("Checking note and attachment paths\u2026");
+          await this.restoreNoteBatch(entries, git, signal);
+          restored.push(...entries.map((r) => r.path));
+        } catch (e) {
+          errors.push(e.message);
+        }
+        return;
+      }
+      for (const selected of entries) {
+        if (signal.aborted) return;
+        progress("Restoring " + selected.path);
+        try {
+          const entry = this.read(selected.id);
+          if (entry.state !== "moved" || JSON.stringify(entry) !== JSON.stringify(selected)) throw new Error("Record changed. Reopen history.");
+          if (entry.notesOnly) {
+            await editNotes(this.host, entry.patches, true, signal, () => this.write({ ...entry, state: "restored" }));
+            restored.push(entry.path);
+            continue;
+          }
+          const outside = entry.git === "Ignored" || entry.git === "Untracked";
+          if (outside && await this.host.ignoredPath(entry.path) !== (entry.git === "Ignored")) {
+            throw new Error("Git ignore rules changed.");
+          }
+          const snapshot = await restoreSnapshot(this.host.checkedPath(entry.trash));
+          if (signal.aborted) return;
+          if (!snapshot.exists || snapshot.sha256 !== entry.digest || snapshot.stamp !== entry.stamp) {
+            throw new Error("Trash copy missing or changed.");
+          }
+          this.host.checkReady();
+          const target = this.host.checkedPath(entry.path);
+          const trash = this.host.checkedPath(entry.trash);
+          if (stat(target) || this.host.app.vault.getAbstractFileByPath(entry.path)) throw new Error("Original path occupied.");
+          const state = git(entry.path);
+          if (state !== (outside ? "Untracked" : entry.git) && !(entry.git === "Tracked" && state === "Modified")) throw new Error("Git status changed.");
+          const restoreFile = async () => {
+            this.host.checkReady();
+            if (signal.aborted || this.host.checkedPath(entry.trash) !== trash || this.host.checkedPath(entry.path) !== target || git(entry.path) !== state || this.host.app.vault.getAbstractFileByPath(entry.path))
+              throw new Error("Restore target changed.");
+            verifyTarget(trash, snapshot);
+            if (stat(trash).nlink !== 1) throw new Error("Unsafe trash copy.");
+            ensureRestoreParents(this.host, entry.path);
+            fs5.linkSync(trash, target);
+            for (const name2 of [entry.path, entry.trash]) {
+              const info = stat(this.host.checkedPath(name2));
+              if (!info?.isFile() || info.dev !== snapshot.dev || info.ino !== snapshot.ino || info.nlink !== 2) {
+                throw new Error("Concurrent change. Inspect both copies.");
+              }
+            }
+            fs5.unlinkSync(trash);
+          };
+          if (entry.patches) await editNotes(this.host, entry.patches, true, signal, restoreFile);
+          else await restoreFile();
+          this.prune(entry.trash);
+          restored.push(entry.path);
+          await this.write({ ...entry, state: "restored" });
+        } catch (e) {
+          errors.push(selected.path + " \xB7 " + (e.message || String(e)));
+        }
+      }
+    });
+    if (result.cancelled) errors.push("Cancelled.");
+    return { restored, errors };
+  }
+};
+
+// src/attachments/controls.ts
+var import_obsidian = require("obsidian");
+function el(parent, tag, cls = "", label = "") {
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.textContent = label;
+  parent.appendChild(node);
+  return node;
+}
+function action(parent, label, run, cls = "") {
+  const button = el(parent, "button", cls, label);
+  button.type = "button";
+  button.addEventListener("click", run);
+  return button;
+}
+function taskProgress(root, batch) {
+  const status = el(root, "p", "vvc-modal-copy");
+  status.setAttribute("role", "status");
+  const cancel = action(root, "Cancel", () => {
+    cancel.disabled = true;
+    status.textContent = "Stopping after the current operation\u2026";
+    batch.cancel();
+  });
+  return (message) => {
+    if (!cancel.disabled) status.textContent = message;
+  };
+}
+function size(bytes) {
+  const i = Math.min(4, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
+  return (bytes / 1024 ** i).toFixed(i ? 1 : 0) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][i];
+}
+function quantity(n, noun) {
+  return n + " " + noun + (n === 1 ? "" : "s");
+}
+function problem(error) {
+  const message = error?.message;
+  return typeof message === "string" && message.trim() ? message : "Save your work and try again.";
+}
+function dropdown(root, label, options, current, change) {
+  const input = el(root, "select", "dropdown");
+  input.setAttribute("aria-label", label);
+  el(input, "option", "", label).value = "";
+  for (const value of options) el(input, "option", "", value).value = value;
+  input.value = current;
+  input.addEventListener("change", () => change(input.value));
+  return input;
+}
+var pageSize = 50;
+function pagedList(root, items, options) {
+  let page = options.state?.page || 0;
+  let matches = items;
+  if (options.matches) {
+    const search = el(options.searchParent || root, "input", "vvc-attachment-search");
+    search.type = "search";
+    search.placeholder = options.placeholder || "Filter by path";
+    search.setAttribute("aria-label", search.placeholder);
+    search.value = options.state?.query || "";
+    if (search.value) matches = items.filter((item) => options.matches(item, search.value.trim().toLowerCase()));
+    search.addEventListener("input", () => {
+      if (options.state) options.state.query = search.value;
+      const query = search.value.trim().toLowerCase();
+      matches = query ? items.filter((item) => options.matches(item, query)) : items;
+      if (options.state) options.state.scroll = 0;
+      page = 0;
+      draw();
+    });
+  }
+  const list = el(root, "div", "vvc-attachment-list");
+  list.addEventListener("scroll", () => {
+    if (options.state && list.isConnected) options.state.scroll = list.scrollTop;
+  });
+  const pager = el(root, "div", "vvc-attachment-bar");
+  const draw = () => {
+    page = Math.min(page, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
+    if (options.state) {
+      if (options.state.page !== page) options.state.scroll = 0;
+      options.state.page = page;
+    }
+    const start = page * pageSize;
+    const visible = matches.slice(start, start + pageSize);
+    list.replaceChildren();
+    visible.forEach((item, i) => options.render(list, item, start + i, i === 0));
+    list.scrollTop = options.state?.scroll || 0;
+    if (!visible.length) el(list, "p", "vvc-modal-copy", items.length ? "No matching results." : options.empty);
+    pager.replaceChildren();
+    if (options.select && visible.length) action(pager, "Select page", () => {
+      options.select(visible);
+      draw();
+    });
+    if (options.selectAll && matches.length)
+      action(pager, "Select all " + matches.length + (matches.length === 1 ? " match" : " matches"), () => {
+        options.selectAll(matches);
+        draw();
+      });
+    options.visible?.(visible, matches);
+    if (options.select || matches.length > pageSize) {
+      el(pager, "span", "", matches.length ? `${start + 1}\u2013${start + visible.length} of ${matches.length}` : "0 results");
+    }
+    if (matches.length > pageSize) {
+      action(pager, "Previous", () => {
+        page--;
+        draw();
+      }).disabled = page === 0;
+      action(pager, "Next", () => {
+        page++;
+        draw();
+      }).disabled = start + pageSize >= matches.length;
+    }
+    pager.hidden = !pager.children.length;
+  };
+  draw();
+  return draw;
+}
+function openNote(app, name2, close) {
+  const file = app.vault.getAbstractFileByPath(name2);
+  if (!(file instanceof import_obsidian.TFile)) {
+    new import_obsidian.Notice("Note unavailable. Rescan.");
+    return;
+  }
+  close();
+  void app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian.Notice("Could not open the note."));
+}
+
+// src/attachments/CleanupNotice.ts
+function cleanupNotice(host, batch, message, refreshed) {
+  const fragment = document.createDocumentFragment();
+  const bar = document.createElement("div");
+  bar.className = "vvc-attachment-bar";
+  fragment.appendChild(bar);
+  el(bar, "span", "", message);
+  const undo = action(bar, "Undo", async () => {
+    if (host.batch.active || undo.disabled) return;
+    undo.disabled = true;
+    try {
+      const history = new CleanupHistory(host);
+      const keys = history.index().keys.filter((key2) => key2.batch === batch);
+      const { records, invalid } = history.load(keys);
+      const moved = records.filter((entry) => entry.state === "moved");
+      if (invalid || !moved.length) throw new Error("Recovery records changed. Check Trash.");
+      const waitForIndex = async (paths, present) => {
+        const deadline = Date.now() + 2e3;
+        while (Date.now() < deadline && paths.some((path7) => !!host.app.vault.getAbstractFileByPath(path7) !== present))
+          await new Promise((resolve) => window.setTimeout(resolve, 50));
+      };
+      await waitForIndex(moved.filter((entry) => !entry.notesOnly).map((entry) => entry.path), false);
+      const result = await history.undo(moved, () => {
+      });
+      new import_obsidian2.Notice("Restored " + quantity(result.restored.length, "item") + (result.errors.length ? " \xB7 " + result.errors[0] : ""), 8e3);
+      notice.hide();
+      if (refreshed) {
+        await waitForIndex(result.restored, true);
+        refreshed();
+      }
+    } catch (error) {
+      new import_obsidian2.Notice(problem(error));
+    } finally {
+      notice.hide();
+    }
+  });
+  action(bar, "View trash", () => {
+    notice.hide();
+    host.openTrash();
+  });
+  const notice = new import_obsidian2.Notice(fragment, 1e4);
+}
+
+// src/attachments/BrokenLinks.ts
+var import_obsidian3 = require("obsidian");
+var base = (path7) => path7.split("/").pop().normalize("NFC").toLowerCase();
+var BrokenLinks = class {
+  constructor(host, history, close, restore) {
+    this.host = host;
+    this.history = history;
+    this.close = close;
+    this.restore = restore;
+    this.state = { page: 0, query: "" };
+    this.expanded = /* @__PURE__ */ new Map();
+  }
+  render(root, links) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const link of links) {
+      const group = groups.get(link.source) || [];
+      group.push(link);
+      groups.set(link.source, group);
+    }
+    let inventory;
+    pagedList(root, [...groups.values()].sort((a, b) => b.length - a.length), {
+      state: this.state,
+      empty: "No broken local attachment links in the Obsidian index.",
+      placeholder: "Filter by note or missing attachment",
+      matches: (group, q) => group.some((link) => link.source.toLowerCase().includes(q) || link.target.toLowerCase().includes(q)),
+      render: (list, group) => {
+        const source2 = group[0].source;
+        const query = this.state.query.trim().toLowerCase();
+        const matches = source2.toLowerCase().includes(query) ? group : group.filter((link) => link.target.toLowerCase().includes(query));
+        const line = el(list, "div", "vvc-attachment-bar");
+        const toggle = action(line, quantity(matches.length, "missing link"), () => {
+          if (this.expanded.has(source2)) this.expanded.delete(source2);
+          else this.expanded.set(source2, { page: 0, query: "" });
+          expand();
+        });
+        el(line, "strong", "vvc-attachment-path", source2);
+        action(line, "Open note", () => openNote(this.host.app, source2, this.close));
+        const body = el(list, "div", "vvc-link-details");
+        const expand = () => {
+          body.replaceChildren();
+          const state = this.expanded.get(source2);
+          toggle.setAttribute("aria-expanded", String(!!state));
+          if (!state) {
+            el(body, "small", "vvc-file-name", matches[0].target);
+            return;
+          }
+          pagedList(body, matches, {
+            state,
+            empty: "No links.",
+            render: (parent, link) => {
+              const line2 = el(parent, "div", "vvc-attachment-row");
+              el(line2, "div", "vvc-attachment-path", link.target);
+              action(line2, "Locate", () => void this.locate(link));
+              const results = el(parent, "div", "vvc-link-matches");
+              action(line2, "Find copies", () => {
+                results.replaceChildren();
+                for (const file of this.host.app.vault.getFiles()) {
+                  if (visiblePath(this.host, file.path) && base(file.path) === base(link.target))
+                    action(results, "Open \xB7 " + file.path, () => openNote(this.host.app, file.path, this.close));
+                }
+                const status = el(results, "small", "", "Checking Trash\u2026");
+                inventory ?? (inventory = this.history.inventory(() => !root.isConnected || !list.isConnected));
+                void inventory.then((data) => {
+                  if (!data || !results.isConnected) return;
+                  const records = data.owned.map((item) => item.record);
+                  for (const entry of records.filter((entry2) => base(entry2.path) === base(link.target))) {
+                    const batch = entry.noteBatch ? records.filter((r) => r.batch === entry.batch) : [entry];
+                    if (entry.noteBatch && batch.length !== entry.noteBatch) continue;
+                    const label = entry.noteBatch ? "Review whole batch" : "Review restore";
+                    action(results, label + " \xB7 " + entry.path + " \xB7 " + new Date(entry.time).toLocaleString(), () => this.restore(batch));
+                  }
+                  status.textContent = results.children.length === 1 ? "No same-name vault file or verified plugin copy." : "Same-name candidates \xB7 Check paths before restoring.";
+                }).catch(() => {
+                  status.textContent = "Unable to check Trash.";
+                  inventory = void 0;
+                });
+              });
+            }
+          });
+        };
+        expand();
+      }
+    });
+  }
+  async locate(link) {
+    const { vault, workspace, metadataCache } = this.host.app;
+    const file = vault.getAbstractFileByPath(link.source);
+    if (!(file instanceof import_obsidian3.TFile)) {
+      new import_obsidian3.Notice("Note unavailable. Rescan.");
+      return;
+    }
+    const meta2 = metadataCache.getFileCache(file);
+    const target = [...meta2?.embeds || [], ...meta2?.links || []].find((ref) => {
+      let path7 = ref.link.split(/[|#?]/)[0];
+      try {
+        path7 = decodeURIComponent(path7);
+      } catch {
+        return false;
+      }
+      return path7 === link.target;
+    });
+    this.close();
+    try {
+      await workspace.getLeaf("tab").openFile(file, { eState: { line: target?.position.start.line } });
+      if (!target) new import_obsidian3.Notice("Opened note. Exact link position unavailable.");
+    } catch {
+      new import_obsidian3.Notice("Could not open note.");
+    }
+  }
+};
+
+// src/attachments/TrashPanel.ts
+var import_obsidian4 = require("obsidian");
+var kinds = ["Note deletion", "Image cleanup", "Attachment cleanup"];
+var times = ["Last 24 hours", "Last 7 days", "Last 30 days"];
+function displayDate(time) {
+  const date = new Date(time);
+  const today = /* @__PURE__ */ new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const day2 = date.toDateString() === today.toDateString() ? "Today" : date.toDateString() === yesterday.toDateString() ? "Yesterday" : date.toLocaleDateString();
+  return day2 + " " + date.toLocaleTimeString(void 0, { hour: "2-digit", minute: "2-digit" });
+}
+var TrashPanel = class {
+  constructor(history, restore, purge) {
+    this.history = history;
+    this.restore = restore;
+    this.purge = purge;
+    this.order = "";
+    this.status = "";
+    this.kind = "";
+    this.period = "";
+    this.state = { page: 0, query: "" };
+    this.expanded = /* @__PURE__ */ new Map();
+    this.selected = /* @__PURE__ */ new Map();
+  }
+  render(root) {
+    const { keys, invalid } = this.history.index();
+    if (invalid) el(root, "p", "vvc-attachment-warning", quantity(invalid, "invalid record") + " skipped.");
+    const batches = /* @__PURE__ */ new Map();
+    for (const key2 of keys) {
+      const group = batches.get(key2.batch) || [];
+      group.push(key2);
+      batches.set(key2.batch, group);
+    }
+    const controls = el(root, "div", "vvc-attachment-bar vvc-bulk-filters");
+    const container = el(root, "div", "vvc-batches");
+    const cache = /* @__PURE__ */ new Map();
+    const record = (key2) => {
+      if (!cache.has(key2.id)) {
+        const entry = this.history.load([key2]).records[0];
+        if (entry) cache.set(key2.id, entry);
+      }
+      return cache.get(key2.id);
+    };
+    const type = (group) => group[0].noteBatch ? kinds[0] : group.length === 1 && record(group[0])?.patches ? kinds[1] : kinds[2];
+    const draw = () => {
+      container.replaceChildren();
+      const days = [1, 7, 30][times.indexOf(this.period)];
+      const restored = (group) => group.every((key2) => record(key2)?.state === "restored");
+      const groups = [...batches.values()].filter((group) => (!this.status || restored(group) === (this.status === "Restored")) && (!days || group[0].time >= Date.now() - days * 864e5) && (!this.kind || type(group) === this.kind));
+      if (this.order === "Oldest first") groups.reverse();
+      if (this.order === "Largest first") {
+        const bytes = new Map(groups.map((group) => [group, group.reduce((sum, key2) => {
+          const r = record(key2);
+          return sum + (r?.state === "moved" ? r.size : 0);
+        }, 0)]));
+        groups.sort((a, b) => bytes.get(b) - bytes.get(a));
+      }
+      pagedList(container, groups, {
+        state: this.state,
+        placeholder: "Search batches by note or attachment",
+        matches: (group, q) => group.some((key2) => record(key2)?.path.toLowerCase().includes(q)),
+        empty: keys.length ? "No matching batches." : "No cleanup records yet.",
+        render: (list, group) => {
+          const first = group[0];
+          const hit = this.state.query.trim().toLowerCase();
+          const example = hit ? group.find((key2) => record(key2)?.path.toLowerCase().includes(hit)) : first;
+          const sample = record(example || first);
+          const line = el(list, "div", "vvc-batch");
+          const bar = el(line, "div", "vvc-attachment-bar");
+          const info = el(bar, "div", "vvc-attachment-path");
+          el(info, "strong", "", type(group) + " \xB7 " + displayDate(first.time)).title = new Date(first.time).toLocaleString();
+          const notes = first.noteBatch ? group.map(record).filter((r) => !!r) : [];
+          const names = notes.filter((r) => /\.(md|markdown)$/i.test(r.path));
+          const label = first.noteBatch ? quantity(names.length, "note") + " \xB7 " + quantity(group.length - names.length, "attachment") : quantity(group.length, "record");
+          const description = el(info, "small", "vvc-batch-description", label);
+          const path7 = hit ? sample?.path : names[0]?.path || sample?.path;
+          if (path7) el(info, "div", "vvc-file-name", path7);
+          else el(info, "div", "vvc-attachment-warning", "Invalid or changed record");
+          const details = el(line, "div", "vvc-batch-details");
+          const load = () => {
+            const result = this.history.load(group);
+            if (result.invalid || first.noteBatch && result.records.some((r) => r.noteBatch !== group.length)) {
+              new import_obsidian4.Notice("Batch incomplete or changed. Check Trash.");
+              return;
+            }
+            return result.records;
+          };
+          const toggle = action(bar, "Details", () => {
+            if (this.expanded.has(first.batch)) this.expanded.delete(first.batch);
+            else this.expanded.set(first.batch, { page: 0, query: hit });
+            expand();
+          });
+          const expand = () => {
+            details.replaceChildren();
+            const state = this.expanded.get(first.batch);
+            toggle.setAttribute("aria-expanded", String(!!state));
+            toggle.textContent = state ? "Collapse" : "Details";
+            if (!state) return;
+            const { records, invalid: invalid2 } = this.history.load(group);
+            if (invalid2) el(details, "p", "vvc-attachment-warning", "Invalid or changed record skipped.");
+            this.members(details, records, state, first.batch, !!first.noteBatch);
+          };
+          expand();
+          const whole = first.noteBatch || group.length === 1;
+          const status = group.map((key2) => cache.get(key2.id)).filter((r) => !!r);
+          const allRestored = status.length === group.length && status.every((r) => r.state === "restored");
+          if (allRestored) el(bar, "span", "", "Restored");
+          else if (whole && (status.length !== group.length || status.some((r) => r.state !== "moved")))
+            el(bar, "span", "vvc-attachment-warning", "Incomplete \xB7 check trash");
+          else action(bar, whole ? "Restore" : "Restore batch\u2026", () => {
+            const records = load();
+            if (!records) return;
+            const moved = records.filter((r) => r.state === "moved");
+            if (!moved.length || first.noteBatch && moved.length !== group.length) {
+              new import_obsidian4.Notice("No complete selection to restore.");
+              return;
+            }
+            this.restore(moved);
+          });
+          action(bar, allRestored ? "Clear record\u2026" : "Permanently delete batch\u2026", () => {
+            const records = load();
+            if (!records) return;
+            const items = records.filter((r) => r.state === "moved" && !r.notesOnly).map((record2) => ({
+              path: record2.trash,
+              size: record2.size,
+              stamp: record2.stamp,
+              record: record2
+            }));
+            const restored2 = records.filter((r) => r.state === "restored" || r.notesOnly && r.state === "moved");
+            if (!items.length && !restored2.length) {
+              new import_obsidian4.Notice("No verified records.");
+              return;
+            }
+            this.purge(items, restored2, "Selected batch");
+          }, "vvc-danger-link");
+          if (status.length === group.length) {
+            const bytes = status.reduce((sum, entry) => sum + (entry.state === "moved" ? entry.size : 0), 0);
+            description.textContent = label + " \xB7 " + size(bytes) + " in trash";
+          }
+        }
+      });
+    };
+    const reset = () => {
+      this.state.page = this.state.scroll = 0;
+      draw();
+    };
+    dropdown(controls, "All actions", kinds, this.kind, (v) => {
+      this.kind = v;
+      reset();
+    });
+    dropdown(controls, "All states", ["Active", "Restored"], this.status, (v) => {
+      this.status = v;
+      reset();
+    });
+    dropdown(controls, "Newest first", ["Oldest first", "Largest first"], this.order, (v) => {
+      this.order = v;
+      reset();
+    });
+    dropdown(controls, "All dates", times, this.period, (v) => {
+      this.period = v;
+      reset();
+    });
+    draw();
+    return (records) => {
+      for (const entry of records) cache.set(entry.id, entry);
+      if (!this.expanded.size && !this.state.query && !container.contains?.(document.activeElement)) draw();
+    };
+  }
+  members(root, records, state, batch, grouped) {
+    const selected = this.selected.get(batch) || /* @__PURE__ */ new Set();
+    this.selected.set(batch, selected);
+    const moved = records.filter((r) => r.state === "moved");
+    const selectable = !grouped && moved.length > 1;
+    const update = () => {
+      const count = moved.filter((r) => selected.has(r.id)).length;
+      restore.disabled = !count;
+      restore.textContent = "Restore selected (" + count + ")";
+    };
+    const restore = action(root, "Restore selected", () => {
+      if (selectable) this.restore(moved.filter((r) => selected.has(r.id)));
+    });
+    restore.hidden = !selectable;
+    const select = (items) => {
+      for (const entry of items) if (entry.state === "moved") selected.add(entry.id);
+      update();
+    };
+    pagedList(root, records, {
+      state,
+      placeholder: "Filter within batch",
+      matches: (entry, q) => entry.path.toLowerCase().includes(q),
+      empty: "No readable records.",
+      select: selectable ? select : void 0,
+      selectAll: selectable ? select : void 0,
+      render: (list, entry) => {
+        const line = el(list, "div", "vvc-attachment-row");
+        if (selectable && entry.state === "moved") {
+          const box = el(line, "input");
+          box.type = "checkbox";
+          box.setAttribute("aria-label", entry.path);
+          box.checked = selected.has(entry.id);
+          box.addEventListener("change", () => {
+            if (box.checked) selected.add(entry.id);
+            else selected.delete(entry.id);
+            update();
+          });
+        }
+        el(line, "div", "vvc-attachment-path", entry.path).title = entry.trash;
+        el(line, "small", "", entry.notesOnly ? "Reference edit" : size(entry.size));
+        if (!grouped && entry.state === "moved") action(line, "Restore", () => this.restore([entry]));
+        else el(line, "small", "", entry.state);
+      }
+    });
+    if (selectable) action(root, "Clear selection", () => {
+      selected.clear();
+      root.replaceChildren();
+      this.members(root, records, state, batch, grouped);
+    });
+    update();
+  }
+};
+
+// src/attachments/FolderView.ts
+var directoryOf = (row) => row.path.slice(0, row.path.lastIndexOf("/") + 1) || "/";
+var matchAttachment = (row, q) => row.path.toLowerCase().includes(q) || !!row.sources?.some((name2) => name2.toLowerCase().includes(q));
+function folderView(root, controls, rows, options) {
+  const { state, expanded, selected } = options;
+  const search = el(controls, "input", "vvc-attachment-search");
+  search.type = "search";
+  search.placeholder = "Filter by path";
+  search.setAttribute("aria-label", search.placeholder);
+  search.value = state.query;
+  const tools = el(root, "div", "vvc-attachment-bar");
+  const body = el(root, "div", "vvc-batches");
+  const draw = () => {
+    const query = search.value.trim().toLowerCase();
+    const folders = /* @__PURE__ */ new Map();
+    for (const row of rows) {
+      if (query && !matchAttachment(row, query)) continue;
+      const name2 = directoryOf(row);
+      const group = folders.get(name2) || [];
+      group.push(row);
+      folders.set(name2, group);
+    }
+    const groups = Array.from(folders, ([name2, items]) => ({ name: name2, items, bytes: items.reduce((sum, r) => sum + r.size, 0) }));
+    if (options.order === "Path A\u2013Z") groups.sort((a, b) => a.name.localeCompare(b.name));
+    else groups.sort((a, b) => options.order === "Smallest first" ? a.bytes - b.bytes : b.bytes - a.bytes);
+    const matches = groups.flatMap((g) => g.items);
+    tools.replaceChildren();
+    body.replaceChildren();
+    const expand = (name2) => expanded.set(name2, { page: 0, query: "" });
+    action(tools, "Expand all", () => {
+      for (const group of groups) expand(group.name);
+      draw();
+    });
+    action(tools, "Collapse all", () => {
+      expanded.clear();
+      draw();
+    });
+    if (selected && matches.length) action(tools, "Select all " + quantity(matches.length, "attachment"), () => {
+      for (const row of matches) selected.add(row);
+      draw();
+    });
+    pagedList(body, groups, {
+      state,
+      empty: "No matching folders.",
+      visible: (page) => options.visible(page.flatMap((g) => g.items), matches),
+      render: (list, { name: name2, items, bytes }) => {
+        const header = el(list, "div", "vvc-attachment-bar");
+        if (selected) {
+          const box = el(header, "input");
+          box.type = "checkbox";
+          box.setAttribute("aria-label", "Select folder " + name2);
+          const count = items.filter((r) => selected.has(r)).length;
+          box.checked = count === items.length;
+          box.indeterminate = count > 0 && !box.checked;
+          box.addEventListener("change", () => {
+            for (const item of items) {
+              if (box.checked) selected.add(item);
+              else selected.delete(item);
+            }
+            draw();
+          });
+        }
+        const toggle = action(header, (expanded.has(name2) ? "\u25BE " : "\u25B8 ") + name2, () => {
+          if (expanded.has(name2)) expanded.delete(name2);
+          else expand(name2);
+          draw();
+        }, "vvc-folder-name");
+        toggle.setAttribute("aria-expanded", String(expanded.has(name2)));
+        el(header, "small", "", quantity(items.length, "attachment") + " \xB7 " + size(bytes));
+        const nested = expanded.get(name2);
+        if (nested) pagedList(list, items, { state: nested, empty: "", render: options.render });
+      }
+    });
+  };
+  search.addEventListener("input", () => {
+    state.query = search.value;
+    state.page = state.scroll = 0;
+    draw();
+  });
+  draw();
+  return draw;
+}
+
+// src/attachments/AttachmentPreview.ts
+var import_obsidian5 = require("obsidian");
+var imagePattern2 = /\.(png|jpe?g|gif|webp|bmp|avif|heic|svg)$/i;
+var ImagePreview = class extends import_obsidian5.Modal {
+  constructor(app, row, context) {
+    super(app);
+    this.context = context;
+    this.changed = false;
+    this.images = (context?.rows() || [row]).filter((item) => imagePattern2.test(item.path));
+    this.index = this.images.indexOf(row);
+    if (this.index < 0) {
+      this.images = [row];
+      this.index = 0;
+    }
+  }
+  onOpen() {
+    this.modalEl.classList.add("vvc-image-inspector");
+    this.scope.register([], " ", () => {
+      this.close();
+      return false;
+    });
+    for (const key2 of ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"]) {
+      this.scope.register([], key2, () => {
+        this.step(key2 === "ArrowLeft" || key2 === "ArrowUp" ? -1 : 1);
+        return false;
+      });
+    }
+    this.draw();
+    window.requestAnimationFrame(() => this.contentEl.querySelector(".mod-cta")?.focus());
+  }
+  onClose() {
+    if (this.changed) this.context?.refresh();
+  }
+  step(delta) {
+    const next = this.index + delta;
+    if (next < 0 || next >= this.images.length) return;
+    this.index = next;
+    this.draw();
+  }
+  draw() {
+    const row = this.images[this.index];
+    this.contentEl.replaceChildren();
+    this.titleEl.textContent = row.path;
+    const image = el(this.contentEl, "img");
+    const caption = el(this.contentEl, "div", "vvc-preview-caption", size(row.size));
+    image.alt = row.path;
+    image.onload = () => {
+      caption.textContent = image.naturalWidth + " \xD7 " + image.naturalHeight + " \xB7 " + size(row.size);
+    };
+    image.onerror = () => {
+      image.replaceWith("Preview unavailable. Open the attachment to inspect it.");
+    };
+    image.src = this.app.vault.getResourcePath(row.file);
+    const footer = el(this.contentEl, "div", "vvc-attachment-bar");
+    action(footer, "Previous", () => this.step(-1)).disabled = this.index === 0;
+    el(footer, "strong", "", this.index + 1 + " / " + this.images.length);
+    action(footer, "Next", () => this.step(1)).disabled = this.index === this.images.length - 1;
+    const selected = this.context?.selected;
+    el(this.contentEl, "small", "vvc-preview-caption", "\u2190 \u2192 Browse \xB7 " + (selected ? "Enter Select \xB7 " : "") + "Space / Esc Close");
+    if (selected && row.category === "Orphaned") {
+      const toggle = action(footer, "", () => {
+        if (selected.has(row)) selected.delete(row);
+        else selected.add(row);
+        this.changed = true;
+        sync();
+      }, "mod-cta");
+      const sync = () => {
+        toggle.textContent = (selected.has(row) ? "Deselect" : "Select") + " \xB7 " + selected.size + " selected";
+        toggle.setAttribute("aria-pressed", String(selected.has(row)));
+      };
+      sync();
+      toggle.focus();
+    }
+    action(footer, "Close", () => this.close());
+  }
+};
+function renderAttachment(line, row, host, close, context) {
+  const { app } = host;
+  const name2 = row.path.split("/").pop();
+  const folder = row.path.slice(0, -name2.length);
+  const open = () => openNote(app, row.path, close);
+  const preview = () => {
+    if (app.vault.getAbstractFileByPath(row.path) !== row.file) {
+      new import_obsidian5.Notice("Attachment changed. Rescan.");
+      return;
+    }
+    if (imagePattern2.test(name2)) new ImagePreview(app, row, context).open();
+    else open();
+  };
+  const thumbnail = action(line, "", preview, "vvc-thumb");
+  thumbnail.title = (imagePattern2.test(name2) ? "Preview" : "Open") + " " + name2;
+  thumbnail.setAttribute("aria-label", thumbnail.title);
+  if (context?.thumbnails !== false && imagePattern2.test(name2) && app.vault.getResourcePath) {
+    const image = el(thumbnail, "img");
+    image.loading = "lazy";
+    image.decoding = "async";
+    image.alt = "";
+    image.onerror = () => {
+      image.remove();
+      (0, import_obsidian5.setIcon)(thumbnail, "image-off");
+    };
+    image.src = app.vault.getResourcePath(row.file);
+  } else {
+    const icon = /\.pdf$/i.test(name2) ? "file-text" : /\.(mp3|wav|flac|m4a|ogg)$/i.test(name2) ? "music" : /\.(webm|mp4|mov|mkv|ogv|3gp)$/i.test(name2) ? "video" : "image";
+    (0, import_obsidian5.setIcon)(thumbnail, icon);
+  }
+  const info = el(line, "div", "vvc-attachment-path");
+  info.title = row.path;
+  el(info, "div", "vvc-file-name", name2);
+  el(info, "small", "vvc-file-folder", folder || "/");
+  if (row.sources?.length) {
+    const refs = el(info, "details");
+    el(refs, "summary", "", quantity(row.sources.length, "referring note"));
+    for (const source2 of row.sources) action(refs, source2, () => openNote(app, source2, close), "vvc-source");
+  } else if (row.category !== "Orphaned") {
+    const badge = el(info, "small", "vvc-protection", row.reason);
+    badge.title = row.category + " \xB7 " + row.reason;
+    if (row.reason === "Modified in the last 24 hours" && row.file.stat) {
+      const minutes = Math.ceil((row.file.stat.mtime + 864e5 - Date.now()) / 6e4);
+      badge.textContent = minutes > 0 ? "Recent edit \xB7 " + Math.floor(minutes / 60) + "h " + minutes % 60 + "m left" : "Protection elapsed \xB7 Rescan";
+    }
+  }
+  el(line, "span", "vvc-attachment-size", size(row.size));
+  if (row.git === "Modified" || row.git === "Staged") {
+    const git = el(line, "span", "vvc-git-state", row.git);
+    git.title = "Git " + row.git.toLowerCase();
+    git.setAttribute("aria-label", git.title);
+  }
+  const menu = action(line, "", () => {
+    const actions = new import_obsidian5.Menu();
+    actions.addItem((item) => item.setTitle("Open attachment").onClick(open));
+    actions.addItem((item) => item.setTitle("Show in system explorer").onClick(() => {
+      try {
+        if (standaloneStamp(host, row.path) !== row.stamp) throw new Error();
+        require("electron").shell.showItemInFolder(host.checkedPath(row.path));
+      } catch {
+        new import_obsidian5.Notice("Cannot locate this attachment. Rescan.");
+      }
+    }));
+    actions.addItem((item) => item.setTitle("Copy vault path").onClick(() => {
+      void navigator.clipboard.writeText(row.path).catch(() => new import_obsidian5.Notice("Cannot copy path."));
+    }));
+    const rect = menu.getBoundingClientRect();
+    actions.showAtPosition({ x: rect.left, y: rect.bottom });
+  }, "vvc-more");
+  menu.setAttribute("aria-label", "Actions for " + name2);
+  (0, import_obsidian5.setIcon)(menu, "more-horizontal");
+}
+
+// src/attachments/RemoteAttachmentPanel.ts
+var import_obsidian6 = require("obsidian");
+
+// src/attachments/RemoteAttachments.ts
+var fs6 = require("fs");
+var crypto = require("crypto");
+var path4 = require("path");
 var hash = (data) => crypto.createHash("sha256").update(data).digest("hex");
 var RemoteAttachments = class {
   constructor(host, fetch = downloadMedia) {
@@ -8105,21 +9437,30 @@ var RemoteAttachments = class {
   }
   async scan(files, progress) {
     const items = /* @__PURE__ */ new Map();
+    const failures = [];
     let scanned = 0, skipped = 0;
     const host = this.host;
     host.checkReady();
     const result = await host.batch.run(files, async (file, signal) => {
       const name2 = file.path;
       if (!/\.(md|markdown)$/i.test(name2) || !editablePath(host, name2) || isDrawing(name2, "")) return;
-      const before = standaloneStamp(host, name2);
-      const text = await host.app.vault.read(file);
-      if (signal.aborted) return;
-      if (before !== standaloneStamp(host, name2) || file.path !== name2 || text.includes("\0") || !Buffer.from(text).equals(await fs4.promises.readFile(host.checkedPath(name2)))) {
-        throw new Error("Changed or unsupported note: " + name2);
+      let text, before, found;
+      try {
+        before = standaloneStamp(host, name2);
+        text = await host.app.vault.read(file);
+        if (signal.aborted) return;
+        if (before !== standaloneStamp(host, name2) || file.path !== name2 || text.includes("\0") || !Buffer.from(text).equals(await fs6.promises.readFile(host.checkedPath(name2)))) {
+          failures.push({ name: name2, reason: "Changed or unsupported note" });
+          return;
+        }
+        if (isDrawing(name2, text)) return;
+        found = remoteLinks(text);
+      } catch (error) {
+        const reason = error.code === "ENOENT" ? "File no longer exists" : error.message === "Not a standalone file." ? "Protected file \xB7 multiple hard links or non-regular file" : "Cannot safely read this note";
+        failures.push({ name: name2, reason });
+        return;
       }
-      if (isDrawing(name2, text)) return;
       const note = { file, name: name2, digest: hash(text), stamp: before };
-      const found = remoteLinks(text);
       scanned++;
       skipped += found.skipped;
       let line = 1, lineStart = 0, newline = text.indexOf("\n");
@@ -8140,7 +9481,7 @@ var RemoteAttachments = class {
       if (done % 20 === 0 || done === total2) progress(`Scanning notes \xB7 ${done} / ${total2}`);
     });
     if (result.cancelled) throw new Error("Scan cancelled.");
-    return { items: [...items.values()], scanned, skipped };
+    return { items: [...items.values()], scanned, skipped, failures };
   }
   checkNote(note) {
     if (note.file.path !== note.name || this.host.app.vault.getAbstractFileByPath(note.name) !== note.file || standaloneStamp(this.host, note.name) !== note.stamp) throw new Error("Note changed. Rescan.");
@@ -8181,8 +9522,8 @@ var RemoteAttachments = class {
     }
     const links = targets(name2);
     const absolute = host.checkedPath(name2);
-    const temp = path2.join(path2.dirname(absolute), ".vvc-download-" + crypto.randomBytes(16).toString("hex"));
-    const handle = await fs4.promises.open(temp, "wx", 384);
+    const temp = path4.join(path4.dirname(absolute), ".vvc-download-" + crypto.randomBytes(16).toString("hex"));
+    const handle = await fs6.promises.open(temp, "wx", 384);
     try {
       try {
         await handle.writeFile(bytes);
@@ -8194,10 +9535,10 @@ var RemoteAttachments = class {
       host.checkReady();
       this.checkNote(first);
       host.checkedPath(name2);
-      fs4.linkSync(temp, absolute);
+      fs6.linkSync(temp, absolute);
       report.created.push(name2);
     } finally {
-      await fs4.promises.unlink(temp);
+      await fs6.promises.unlink(temp);
     }
     const stored = { name: name2, stamp: standaloneStamp(host, name2) };
     if ((await restoreSnapshot(absolute)).sha256 !== digest2 || standaloneStamp(host, name2) !== stored.stamp) {
@@ -8303,113 +9644,6 @@ var RemoteAttachments = class {
   }
 };
 
-// src/attachments/controls.ts
-var import_obsidian = require("obsidian");
-function el(parent, tag, cls = "", label = "") {
-  const node = document.createElement(tag);
-  node.className = cls;
-  node.textContent = label;
-  parent.appendChild(node);
-  return node;
-}
-function action(parent, label, run, cls = "") {
-  const button = el(parent, "button", cls, label);
-  button.type = "button";
-  button.addEventListener("click", run);
-  return button;
-}
-function taskProgress(root, batch) {
-  const status = el(root, "p", "vvc-modal-copy");
-  status.setAttribute("role", "status");
-  const cancel = action(root, "Cancel", () => {
-    cancel.disabled = true;
-    status.textContent = "Stopping after the current operation\u2026";
-    batch.cancel();
-  });
-  return (message) => {
-    if (!cancel.disabled) status.textContent = message;
-  };
-}
-function size(bytes) {
-  const i = Math.min(4, Math.floor(Math.log2(Math.max(1, bytes)) / 10));
-  return (bytes / 1024 ** i).toFixed(i ? 1 : 0) + " " + ["B", "KiB", "MiB", "GiB", "TiB"][i];
-}
-function quantity(n, noun) {
-  return n + " " + noun + (n === 1 ? "" : "s");
-}
-function problem(error) {
-  const message = error?.message;
-  return typeof message === "string" && message.trim() ? message : "Save your work and try again.";
-}
-var pageSize = 50;
-function pagedList(root, items, options) {
-  let page = options.state?.page || 0;
-  let matches = items;
-  if (options.matches) {
-    const search = el(root, "input", "vvc-attachment-search");
-    search.type = "search";
-    search.placeholder = options.placeholder || "Filter by path";
-    search.setAttribute("aria-label", search.placeholder);
-    search.value = options.state?.query || "";
-    if (search.value) matches = items.filter((item) => options.matches(item, search.value.trim().toLowerCase()));
-    search.addEventListener("input", () => {
-      if (options.state) options.state.query = search.value;
-      const query = search.value.trim().toLowerCase();
-      matches = query ? items.filter((item) => options.matches(item, query)) : items;
-      page = 0;
-      draw();
-    });
-  }
-  const list = el(root, "div", "vvc-attachment-list");
-  const pager = el(root, "div", "vvc-attachment-bar");
-  const draw = () => {
-    page = Math.min(page, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
-    if (options.state) options.state.page = page;
-    const start = page * pageSize;
-    const visible = matches.slice(start, start + pageSize);
-    list.replaceChildren();
-    list.scrollTop = 0;
-    visible.forEach((item, i) => options.render(list, item, start + i, i === 0));
-    if (!visible.length) el(list, "p", "vvc-modal-copy", items.length ? "No matching results." : options.empty);
-    pager.replaceChildren();
-    if (options.select && visible.length) action(pager, "Select page", () => {
-      options.select(visible);
-      draw();
-    });
-    if (options.selectAll && matches.length > pageSize)
-      action(pager, "Select all " + matches.length + " matches", () => {
-        options.selectAll(matches);
-        draw();
-      });
-    options.visible?.(visible);
-    if (options.select || matches.length > pageSize) {
-      el(pager, "span", "", matches.length ? `${start + 1}\u2013${start + visible.length} of ${matches.length}` : "0 results");
-    }
-    if (matches.length > pageSize) {
-      action(pager, "Previous", () => {
-        page--;
-        draw();
-      }).disabled = page === 0;
-      action(pager, "Next", () => {
-        page++;
-        draw();
-      }).disabled = start + pageSize >= matches.length;
-    }
-    pager.hidden = !pager.children.length;
-  };
-  draw();
-  return draw;
-}
-function openNote(app, name2, close) {
-  const file = app.vault.getAbstractFileByPath(name2);
-  if (!(file instanceof import_obsidian.TFile)) {
-    new import_obsidian.Notice("Note unavailable. Rescan.");
-    return;
-  }
-  close();
-  void app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian.Notice("Could not open the note."));
-}
-
 // src/attachments/RemoteAttachmentPanel.ts
 var RemoteAttachmentPanel = class {
   constructor(host, source2, close, contentEl, section) {
@@ -8421,6 +9655,7 @@ var RemoteAttachmentPanel = class {
     this.closed = false;
     this.running = false;
     this.selected = /* @__PURE__ */ new Set();
+    this.states = { image: { page: 0, query: "" }, pdf: { page: 0, query: "" } };
     this.kind = "image";
     this.service = new RemoteAttachments(host);
     this.scopeName = source2?.path || "Entire vault";
@@ -8429,23 +9664,23 @@ var RemoteAttachmentPanel = class {
     this.closed = true;
     if (this.running) this.host.batch.cancel();
   }
-  page(title, navigation = false) {
-    const root = navigation && this.section ? this.section(title) : this.contentEl;
+  page(title2, navigation = false) {
+    const root = navigation && this.section ? this.section(title2) : this.contentEl;
     if (!navigation || !this.section) {
       root.replaceChildren();
-      el(root, "h2", "vvc-modal-title", title);
+      el(root, "h2", "vvc-modal-title", title2);
     }
     el(root, "p", "vvc-modal-copy", "Scope \xB7 " + this.scopeName);
     return root;
   }
-  async task(title, run) {
+  async task(title2, run) {
     if (this.closed || this.running) return;
     if (this.host.batch.active) {
-      new import_obsidian2.Notice("An attachment task is already running.");
+      new import_obsidian6.Notice("An attachment task is already running.");
       return;
     }
     this.running = true;
-    const root = this.page(title);
+    const root = this.page(title2);
     try {
       await run(taskProgress(root, this.host.batch));
     } catch (e) {
@@ -8458,11 +9693,14 @@ var RemoteAttachmentPanel = class {
     }
   }
   async scan(retry) {
+    if (this.running || this.closed) return;
+    const previous = new Map([...this.selected].map((item) => [item.href, item]));
     this.selected.clear();
     await this.task("Scanning remote attachments", async (progress) => {
       const { vault } = this.host.app;
       if (this.source && this.source.path !== this.scopeName) throw new Error("Scope changed. Reopen the command.");
-      const files = this.source instanceof import_obsidian2.TFile ? [this.source] : vault.getFiles().filter((f) => !this.source || this.source.path === "/" || f.path.startsWith(this.source.path + "/"));
+      const files = this.source instanceof import_obsidian6.TFile ? [this.source] : vault.getFiles().filter((f) => !this.source || this.source.path === "/" || f.path.startsWith(this.source.path + "/"));
+      const firstScan = !this.plan;
       this.plan = await this.service.scan(files, progress);
       if (this.closed) return;
       if (retry) {
@@ -8477,10 +9715,43 @@ var RemoteAttachmentPanel = class {
           this.review([...this.selected], true);
           return;
         }
-        new import_obsidian2.Notice("No failed links remain in the original notes.");
+        new import_obsidian6.Notice("No failed links remain in the original notes.");
       }
-      this.kind = this.plan.items.some((i) => i.kind === "image") ? "image" : "pdf";
+      if (!retry) for (const item of this.plan.items) {
+        const old = previous.get(item.href);
+        if (old && old.occurrences.length === item.occurrences.length && old.occurrences.every((o, i) => o.note.file === item.occurrences[i].note.file && o.note.stamp === item.occurrences[i].note.stamp)) this.selected.add(item);
+      }
+      if (firstScan || !this.plan.items.some((item) => item.kind === this.kind))
+        this.kind = this.plan.items.some((i) => i.kind === "image") ? "image" : "pdf";
       if (!this.closed) this.preview();
+    });
+  }
+  async retrySkipped() {
+    await this.task("Retrying skipped notes", async (progress) => {
+      const { vault } = this.host.app;
+      if (this.source && this.source.path !== this.scopeName) throw new Error("Scope changed. Reopen the command.");
+      const files = [];
+      const missing = this.plan.failures.filter((issue) => {
+        const file = vault.getAbstractFileByPath(issue.name);
+        if (!(file instanceof import_obsidian6.TFile)) return true;
+        files.push(file);
+        return false;
+      });
+      const result = await this.service.scan(files, progress);
+      if (this.closed) return;
+      const existing = new Map(this.plan.items.map((item) => [item.href, item]));
+      for (const item of result.items) {
+        const match = existing.get(item.href);
+        if (match) {
+          this.selected.delete(match);
+          match.occurrences.push(...item.occurrences);
+        } else this.plan.items.push(item);
+      }
+      this.plan.scanned += result.scanned;
+      this.plan.skipped += result.skipped;
+      this.plan.failures = [...missing, ...result.failures];
+      if (!this.plan.items.some((item) => item.kind === this.kind) && result.items.length) this.kind = result.items[0].kind;
+      this.preview();
     });
   }
   preview() {
@@ -8488,8 +9759,16 @@ var RemoteAttachmentPanel = class {
     const plan = this.plan;
     const items = plan.items.filter((item) => item.kind === this.kind);
     const summary = el(root, "div", "vvc-attachment-bar");
-    el(summary, "span", "", `${quantity(plan.scanned, "note")} \xB7 ${quantity(plan.items.length, "URL")} \xB7 ${plan.skipped} skipped`);
+    el(summary, "span", "", `${quantity(plan.scanned, "note")} \xB7 ${quantity(plan.items.length, "URL")} \xB7 ${plan.skipped} links skipped`);
     action(summary, "Rescan", () => void this.scan());
+    if (plan.failures.length) {
+      const details = el(root, "details", "vvc-scan-issues");
+      el(details, "summary", "vvc-attachment-warning", quantity(plan.failures.length, "note") + " skipped \xB7 View details");
+      action(details, "Retry skipped notes", () => void this.retrySkipped());
+      pagedList(details, plan.failures, { empty: "", render: (list, issue) => {
+        el(list, "div", "vvc-attachment-row", issue.name + " \xB7 " + issue.reason);
+      } });
+    }
     el(root, "p", "vvc-modal-copy", "Images include static SVG. Scanning is local. Downloading contacts selected hosts and redirect destinations. Identical content can reuse a vault file. New files follow the first linked note\u2019s attachment settings.");
     const tabs = el(root, "div", "vvc-attachment-tabs");
     for (const kind of ["image", "pdf"]) {
@@ -8501,16 +9780,28 @@ var RemoteAttachmentPanel = class {
       });
       button.setAttribute("aria-pressed", String(this.kind === kind));
     }
+    let visible = /* @__PURE__ */ new Set();
     const update = () => {
       next.disabled = !this.selected.size;
-      count.textContent = this.selected.size + " selected";
+      const outside = [...this.selected].filter((item) => !visible.has(item)).length;
+      count.textContent = this.selected.size + " selected" + (outside ? " \xB7 " + outside + " outside current tab or filter" : "");
     };
+    let ready = false;
     const draw = pagedList(root, items, {
+      visible: (_, matches) => {
+        visible = new Set(matches);
+        if (ready) update();
+      },
+      state: this.states[this.kind],
       placeholder: "Filter by host or note",
       matches: (item, q) => new URL(item.href).host.includes(q) || item.occurrences.some((o) => o.note.name.toLowerCase().includes(q)),
       render: (list, item) => this.row(list, item, update),
       select: (page) => {
         page.forEach((i) => this.selected.add(i));
+        update();
+      },
+      selectAll: (items2) => {
+        items2.forEach((i) => this.selected.add(i));
         update();
       },
       empty: "No remote attachments of this type."
@@ -8523,6 +9814,7 @@ var RemoteAttachmentPanel = class {
       draw();
     });
     const next = action(footer, "Review selection", () => this.review([...this.selected]), "mod-cta");
+    ready = true;
     update();
   }
   row(list, item, update, number2) {
@@ -8586,7 +9878,7 @@ var RemoteAttachmentPanel = class {
   report(result, items) {
     const summary = `${quantity(result.replacements, "link")} updated in ${quantity(result.updated.length, "note")} \xB7 ${result.created.length} saved \xB7 ${result.reused} reused \xB7 ${quantity(result.issues.length, "issue")}`;
     if (this.closed) {
-      new import_obsidian2.Notice(summary, 1e4);
+      new import_obsidian6.Notice(summary, 1e4);
       return;
     }
     const root = this.page(result.cancelled ? "Download cancelled" : "Download results", true);
@@ -8639,513 +9931,152 @@ var RemoteAttachmentPanel = class {
 };
 
 // src/attachments/AttachmentManagerModal.ts
-var import_obsidian3 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 
-// src/attachments/ImageEdits.ts
-var fs5 = require("fs");
-var path3 = require("path");
-var imagePattern = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i;
-var digest = (text) => require("crypto").createHash("sha256").update(text).digest("hex");
-function imageSpans(text) {
-  const start = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text)?.[0].length || 0;
-  const body = text.slice(start);
-  const tree = parser.parse(body);
-  const excluded = excludedRanges(body, tree);
-  const result = [];
-  function add(from, to, raw) {
-    if (excluded.some(([a, b]) => a < to && b > from)) return;
-    const target = decodeHTMLStrict(raw.trim().replace(/\\([ ()[\]#])/g, "$1"));
-    if (!/^https?:\/\//i.test(target) && (!imagePattern.test(target.split(/[?#]/)[0]) || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(target))) return;
-    result.push({ from: from + start, to: to + start, target });
-  }
-  tree.iterate({ enter(node) {
-    const { from, to, name: name2 } = node;
-    if (name2 === "Image") {
-      const wiki = /^!\[\[([^\]\n|]+?)(?:\\?\|[^\]\n]*)?\]\]$/.exec(body.slice(from, to));
-      const url = node.node.getChild("URL");
-      if (wiki) add(from, to, wiki[1]);
-      else if (url) add(from, to, body.slice(url.from, url.to).replace(/^<|>$/g, ""));
-      return false;
-    }
-    if (name2 === "HTMLTag" || name2 === "HTMLBlock") {
-      const html = body.slice(from, to);
-      if (/<!--|<(script|style|pre|code|textarea)\b/i.test(html)) return false;
-      for (const m of html.matchAll(/<img\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
-        const src = /\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(m[0]);
-        if (src) add(from + m.index, from + m.index + m[0].length, src[1] || src[2] || src[3]);
-      }
-      return false;
-    }
-  } });
-  return result;
+// src/attachments/NoteDeletion.ts
+function deletableNote(host, name2) {
+  return /\.(md|markdown)$/i.test(name2) && editablePath(host, name2) && !isDrawing(name2, "");
 }
-function patchFor(name2, text, spans) {
-  let after = "", end = 0;
-  const removed = spans.map(({ from, to }) => {
-    if (from < end || to <= from || to > text.length) throw new Error("Invalid image position.");
-    after += text.slice(end, from);
-    end = to;
-    return { from, raw: text.slice(from, to) };
+var fs7 = require("fs");
+async function saveSelectedNotes(host, files, signal, progress) {
+  const { workspace, vault, metadataCache } = host.app;
+  host.checkReady(/* @__PURE__ */ new Set());
+  const selected = new Set(files);
+  const views = /* @__PURE__ */ new Map();
+  for (const leaf of workspace.getLeavesOfType("markdown")) {
+    const view = leaf.view;
+    const file = view.file;
+    if (!file || !selected.has(file)) continue;
+    const previous = views.get(file);
+    if (previous && previous.getViewData() !== view.getViewData())
+      throw new Error("Open editors disagree. Resolve the edits before deleting " + file.path);
+    views.set(file, view);
+  }
+  const pending = /* @__PURE__ */ new Map();
+  for (const [file, view] of views) {
+    const name2 = file.path;
+    const stamp = safeNote(host, name2);
+    const text = view.getViewData();
+    if (typeof text !== "string" || isDrawing(name2, text))
+      throw new Error("Cannot verify the selected note: " + name2);
+    if (fs7.readFileSync(host.checkedPath(name2), "utf8") !== text)
+      pending.set(file, { view, name: name2, text, stamp });
+  }
+  if (!pending.size) return;
+  const indexed = /* @__PURE__ */ new Set();
+  const resolved = /* @__PURE__ */ new Set();
+  const changedRef = metadataCache.on("changed", (file, data) => {
+    const entry = pending.get(file);
+    if (!entry) return;
+    resolved.delete(file);
+    if (entry.text === data) indexed.add(file);
+    else indexed.delete(file);
   });
-  after += text.slice(end);
-  return { patch: { name: name2, before: digest(text), after: digest(after), removed }, after };
-}
-function transform(text, patch, restore) {
-  if (digest(text) !== (restore ? patch.after : patch.before)) throw new Error("Note changed: " + patch.name);
-  const items = restore ? patch.removed : [...patch.removed].reverse();
-  for (const { from, raw } of items) {
-    if (from > text.length || !restore && text.slice(from, from + raw.length) !== raw) throw new Error("Image position changed.");
-    text = text.slice(0, from) + (restore ? raw : "") + text.slice(restore ? from : from + raw.length);
-  }
-  if (digest(text) !== (restore ? patch.before : patch.after)) throw new Error("Invalid image record.");
-  if (restore) {
-    const spans = imageSpans(text);
-    if (!items.every(({ from, raw }) => spans.some((s) => s.from === from && s.to === from + raw.length)))
-      throw new Error("Invalid image markup.");
-  }
-  return text;
-}
-function safeNote(host, name2) {
-  if (!/\.(md|markdown)$/i.test(name2) || isDrawing(name2, "")) throw new Error("Unsupported note.");
-  const stamp = standaloneStamp(host, name2);
-  let dir = host.root;
-  for (const part of name2.split("/").slice(0, -1)) {
-    dir = path3.join(dir, part);
-    if (fs5.lstatSync(path3.join(dir, ".git"), { throwIfNoEntry: false })) throw new Error("Nested repository.");
-  }
-  return stamp;
-}
-async function editorsReady(host) {
-  for (let i = 0; ; i++) {
-    try {
-      host.checkReady();
-      return;
-    } catch (e) {
-      if (i >= 20 || !/Unsaved editor/.test(e.message)) throw e;
+  const resolveRef = metadataCache.on("resolve", (file) => {
+    if (indexed.has(file)) resolved.add(file);
+  });
+  try {
+    for (const [file, { view, name: name2, text, stamp }] of pending) {
+      if (signal.aborted) throw new Error("Cancelled.");
+      host.checkReady(/* @__PURE__ */ new Set());
+      progress("Saving " + name2);
+      if (file.path !== name2 || vault.getAbstractFileByPath(name2) !== file || view.file !== file || view.getViewData() !== text)
+        throw new Error("Note changed. Review again: " + name2);
+      const path7 = host.checkedPath(name2);
+      const current = safeNote(host, name2);
+      if (fs7.readFileSync(path7, "utf8") !== text) {
+        if (current !== stamp) throw new Error("File changed on disk. Review again: " + name2);
+        try {
+          await view.save();
+        } catch (error) {
+          throw new Error("Could not save " + name2 + ". " + error.message);
+        }
+      }
+      if (fs7.readFileSync(path7, "utf8") !== text)
+        throw new Error("Could not verify the saved note. Save and retry: " + name2);
+    }
+    progress("Waiting for attachment references\u2026");
+    const deadline = Date.now() + 1e4;
+    while (resolved.size !== pending.size) {
+      if (signal.aborted) throw new Error("Cancelled.");
+      if (Date.now() >= deadline) throw new Error("Notes saved. Wait for indexing and retry deletion.");
       await new Promise((resolve) => window.setTimeout(resolve, 50));
     }
-  }
-}
-async function editNotes(host, patches, restore, signal, commit) {
-  const { vault } = host.app;
-  const changes = [];
-  for (const patch of patches) {
-    const file = vault.getAbstractFileByPath(patch.name);
-    if (!file || signal.aborted) throw new Error("Missing note or cancelled.");
-    const stamp = safeNote(host, patch.name);
-    const text = await vault.read(file);
-    if (isDrawing(file.path, text)) throw new Error("Drawing notes are protected.");
-    transform(text, patch, restore);
-    changes.push({ file, stamp, patch });
-  }
-  const applied = [];
-  const write = async (item, rollback = false) => {
-    const { file, stamp, patch } = item;
-    await editorsReady(host);
-    await vault.process(file, (text) => {
-      host.checkReady();
-      const current = safeNote(host, patch.name);
-      if (file.path !== patch.name || vault.getAbstractFileByPath(patch.name) !== file || !rollback && (current !== stamp || signal.aborted)) throw new Error("Note changed or cancelled.");
-      return transform(text, patch, rollback ? !restore : restore);
-    });
-  };
-  try {
-    for (const change of changes) {
-      await write(change);
-      applied.push(change);
+    for (const [file, { name: name2, text }] of pending) {
+      if (file.path !== name2 || vault.getAbstractFileByPath(name2) !== file || fs7.readFileSync(host.checkedPath(name2), "utf8") !== text)
+        throw new Error("Note changed after saving. Review again: " + name2);
     }
-    await editorsReady(host);
-    if (signal.aborted) throw new Error("Cancelled.");
-    await commit();
-  } catch (e) {
-    const failed = [];
-    for (const item of applied.reverse()) {
-      try {
-        await write(item, true);
-      } catch {
-        failed.push(item.patch.name);
-      }
-    }
-    if (failed.length) throw new Error("Rollback incomplete. Check " + failed.join(", "));
-    throw e;
+  } finally {
+    metadataCache.offref(changedRef);
+    metadataCache.offref(resolveRef);
   }
 }
-
-// src/attachments/CleanupHistory.ts
-var fs6 = require("fs");
-var path4 = require("path");
-var id = () => require("crypto").randomBytes(16).toString("hex");
-var validId = /^[a-f0-9]{32}$/;
-var indexedId = /^(\d{13})-([a-f0-9]{32})-[a-f0-9]{32}$/;
-var managed = ".trash/vault-version-control/";
-function destination(entry) {
-  return managed + entry.batch + "/" + entry.path;
-}
-function candidates(name2) {
-  return [.../* @__PURE__ */ new Set([".trash/" + name2, ".trash/" + path4.posix.basename(name2)])];
-}
-function stat(file) {
-  return fs6.lstatSync(file, { throwIfNoEntry: false });
-}
-var CleanupHistory = class {
-  constructor(host) {
+var NoteSelection = class {
+  constructor(host, files, rows) {
     this.host = host;
-    this.folder = host.app.vault.configDir + "/plugins/vault-version-control/cleanup-history";
-  }
-  start(notesOnly = false) {
-    const dir = this.host.checkedPath(this.folder);
-    fs6.mkdirSync(dir, { recursive: true, mode: 448 });
-    this.host.checkedPath(this.folder + "/check");
-    const batch = id();
-    if (notesOnly) return batch;
-    const folder = managed + batch;
-    this.host.checkedPath(folder + "/check");
-    fs6.mkdirSync(this.host.checkedPath(folder), { recursive: true, mode: 448 });
-    return batch;
-  }
-  file(key2) {
-    if (!validId.test(key2) && !indexedId.test(key2)) throw new Error("Invalid cleanup ID.");
-    return this.host.checkedPath(this.folder + "/" + key2 + ".json");
-  }
-  async write(entry, initial = false) {
-    const target = this.file(entry.id);
-    if (require("buffer").Buffer.byteLength(JSON.stringify(entry)) > 2 * 1024 * 1024 - 1024) throw new Error("Too many references for one cleanup.");
-    const temp = target + "." + id() + ".tmp";
-    const handle = await fs6.promises.open(temp, "wx", 384);
-    try {
-      try {
-        await handle.writeFile(JSON.stringify(entry) + "\n");
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      this.file(entry.id);
-      if (initial) {
-        fs6.linkSync(temp, target);
-        fs6.unlinkSync(temp);
-      } else fs6.renameSync(temp, target);
-    } catch (error) {
-      try {
-        fs6.unlinkSync(temp);
-      } catch {
-      }
-      throw error;
+    this.selected = /* @__PURE__ */ new Set();
+    this.candidates = /* @__PURE__ */ new Set();
+    this.uncertain = /* @__PURE__ */ new Set();
+    this.sources = /* @__PURE__ */ new Map();
+    this.notes = [];
+    this.names = /* @__PURE__ */ new Map();
+    this.selected = new Set(files);
+    if (!files.length || files.length !== this.selected.size) throw new Error("Select distinct Markdown notes.");
+    for (const row of rows) {
+      const base2 = row.path.split("/").pop().normalize("NFC").toLowerCase();
+      const paths = this.names.get(base2) || [];
+      paths.push(row.path);
+      this.names.set(base2, paths);
     }
   }
-  read(key2) {
-    const file = this.file(key2);
-    const info = stat(file);
-    if (!info?.isFile() || info.nlink !== 1 || info.size > 2 * 1024 * 1024) throw new Error("Unsafe cleanup record.");
-    const entry = JSON.parse(fs6.readFileSync(file, "utf8"));
-    const name2 = entry?.path;
-    const index = indexedId.exec(key2);
-    if (entry?.patches !== void 0 && (!Array.isArray(entry.patches) || !entry.patches.length || entry.patches.some((p) => typeof p?.name !== "string" || !visiblePath(this.host, p.name) || !/\.(md|markdown)$/i.test(p.name) || !/^[a-f0-9]{64}$/.test(p.before) || !/^[a-f0-9]{64}$/.test(p.after) || !Array.isArray(p.removed) || !p.removed.length || p.removed.some((r) => !Number.isSafeInteger(r?.from) || r.from < 0 || typeof r.raw !== "string" || !r.raw)))) throw new Error("Invalid reference record.");
-    if (index && (entry?.time !== Number(index[1]) || entry?.batch !== index[2]) || entry?.id !== key2 || !validId.test(entry.batch) || !Number.isSafeInteger(entry.time) || typeof name2 !== "string" || (entry.notesOnly ? !entry.patches || entry.path !== entry.patches[0].name || entry.trash !== "" || entry.size !== 0 : !attachmentPattern.test(name2)) || /[\\:\0]/.test(name2) || !visiblePath(this.host, name2) || !["Tracked", "Ignored", "Untracked", "No repository"].includes(entry.git) || !Number.isSafeInteger(entry.size) || entry.size < 0 || !/^[0-9a-f]{64}$/.test(entry.digest) || !["pending", "moved", "restored"].includes(entry.state) || !entry.notesOnly && entry.state !== "pending" && entry.trash !== destination(entry) && !candidates(name2).includes(entry.trash)) {
-      throw new Error("Invalid cleanup record.");
+  take(file, text, size2, stamp, gitState) {
+    if (!this.selected.has(file)) return false;
+    const name2 = file.path;
+    const git = gitState(name2);
+    const cache = this.host.app.metadataCache;
+    const meta2 = cache.getFileCache(file);
+    if (!meta2 || !cache.resolvedLinks[name2]) throw new Error("Waiting for the Markdown index: " + name2);
+    if (isDrawing(name2, text) || safeNote(this.host, name2) !== stamp || git === "Staged")
+      throw new Error("Changed, staged or protected note: " + name2);
+    this.notes.push({ file, path: name2, stamp, git, size: size2, category: "Referenced", reason: "Selected note" });
+    for (const ref of [...meta2.links || [], ...meta2.embeds || []]) {
+      const raw = ref.link.split(/[?#]/)[0];
+      if (!raw || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(raw)) continue;
+      const dest = cache.getFirstLinkpathDest(raw, name2);
+      const matches = this.names.get(raw.split("/").pop().normalize("NFC").toLowerCase());
+      if (!matches) continue;
+      if (!dest || !matches.includes(dest.path) || !cache.resolvedLinks[name2][dest.path] || !ref.original || text.slice(ref.position.start.offset, ref.position.end.offset) !== ref.original || matches.length > 1 && raw.replace(/^\//, "") !== dest.path) {
+        for (const path7 of matches) this.uncertain.add(path7);
+        continue;
+      }
+      this.candidates.add(dest.path);
     }
-    return entry;
+    return true;
   }
-  index() {
-    const dir = path4.dirname(this.file("0".repeat(32)));
-    const keys = [];
-    let invalid = 0;
-    if (stat(dir)) for (const name2 of fs6.readdirSync(dir)) {
-      if (!name2.endsWith(".json")) continue;
-      const key2 = name2.slice(0, -5);
-      const match = indexedId.exec(key2);
-      if (match) keys.push({ id: key2, time: Number(match[1]), batch: match[2] });
-      else {
-        try {
-          const { id: id2, time, batch } = this.read(key2);
-          keys.push({ id: id2, time, batch });
-        } catch {
-          invalid++;
-        }
+  protect(target, source2) {
+    const paths = this.sources.get(target) || /* @__PURE__ */ new Set();
+    paths.add(source2);
+    this.sources.set(target, paths);
+  }
+  plan(rows) {
+    if (this.notes.length !== this.selected.size) throw new Error("Selected notes changed. Review again.");
+    const plan = { notes: this.notes, exclusive: [], kept: [] };
+    for (const row of rows) {
+      const sources = Array.from(this.sources.get(row.path) || []);
+      if (!this.candidates.has(row.path)) {
+        if (this.uncertain.has(row.path)) plan.kept.push({ ...row, sources, reason: "Unverified link" });
+        continue;
       }
+      if (sources.length || row.category !== "Orphaned" || !editablePath(this.host, row.path))
+        plan.kept.push({ ...row, sources });
+      else plan.exclusive.push(row);
     }
-    return { keys: keys.sort((a, b) => b.time - a.time), invalid };
-  }
-  load(keys) {
-    const records = [];
-    for (const key2 of keys) {
-      try {
-        const entry = this.read(key2.id);
-        if (entry.batch === key2.batch && entry.time === key2.time) records.push(entry);
-      } catch {
-      }
-    }
-    return { records, invalid: keys.length - records.length };
-  }
-  async prepare(batch, row) {
-    if (/[\\:\0]/.test(row.path)) throw new Error("Unsupported attachment path.");
-    const snapshot = await restoreSnapshot(this.host.checkedPath(row.path));
-    if (!snapshot.sha256) throw new Error("Attachment missing.");
-    const time = Date.now();
-    const record = {
-      batch,
-      id: time + "-" + batch + "-" + id(),
-      time,
-      path: row.path,
-      size: row.size,
-      git: row.git,
-      digest: snapshot.sha256,
-      state: "pending",
-      trash: managed + batch + "/" + row.path,
-      stamp: ""
-    };
-    return record;
-  }
-  async beginNotes(patches) {
-    const batch = this.start(true), time = Date.now();
-    const record = {
-      batch,
-      id: time + "-" + batch + "-" + id(),
-      time,
-      path: patches[0].name,
-      patches,
-      notesOnly: true,
-      size: 0,
-      git: "No repository",
-      digest: patches[0].before,
-      state: "pending",
-      trash: "",
-      stamp: ""
-    };
-    await this.write(record, true);
-    return record;
-  }
-  async finishNotes(record) {
-    await this.write({ ...record, state: "moved" });
-  }
-  async begin(record) {
-    const target = this.host.checkedPath(destination(record));
-    fs6.mkdirSync(path4.dirname(target), { recursive: true, mode: 448 });
-    await this.write(record, true);
-  }
-  async discardPending(record) {
-    if (record.state !== "pending" || JSON.stringify(this.read(record.id)) !== JSON.stringify(record))
-      throw new Error("Cleanup record changed.");
-    fs6.unlinkSync(this.file(record.id));
-  }
-  // Exclusive creation, even when a destination appears after review. An
-  // interruption between link and unlink leaves both paths for manual recovery.
-  transfer(record) {
-    this.relocate(record.path, destination(record));
-  }
-  async reverseTransfer(record) {
-    const trash = destination(record);
-    const copy = await restoreSnapshot(this.host.checkedPath(trash));
-    const file = this.host.checkedPath(trash);
-    if (copy.sha256 !== record.digest || stat(file)?.nlink !== 1 || stat(this.host.checkedPath(record.path)))
-      throw new Error("Rollback incomplete. Inspect the original image and trash.");
-    verifyTarget(file, copy);
-    this.relocate(trash, record.path);
-    this.prune(trash);
-  }
-  relocate(origin, dest) {
-    const from = this.host.checkedPath(origin);
-    const to = this.host.checkedPath(dest);
-    fs6.linkSync(from, to);
-    const source2 = stat(this.host.checkedPath(origin));
-    const copy = stat(this.host.checkedPath(dest));
-    if (!source2?.isFile() || source2.nlink !== 2 || copy?.dev !== source2.dev || copy?.ino !== source2.ino) {
-      throw new Error("Concurrent change. Inspect both paths.");
-    }
-    fs6.unlinkSync(from);
-  }
-  async finish(record) {
-    const file = this.host.checkedPath(destination(record));
-    const snapshot = await restoreSnapshot(file);
-    verifyTarget(this.host.checkedPath(destination(record)), snapshot);
-    if (stat(this.host.checkedPath(record.path)) || snapshot.sha256 !== record.digest || stat(file).nlink !== 1)
-      throw new Error("Trash copy changed. Inspect .trash manually.");
-    await this.write({ ...record, state: "moved", stamp: snapshot.stamp });
-  }
-  prune(name2) {
-    if (!name2.startsWith(managed)) return;
-    let dir = path4.posix.dirname(name2);
-    while (dir.startsWith(managed)) {
-      try {
-        fs6.rmdirSync(this.host.checkedPath(dir));
-      } catch {
-        break;
-      }
-      dir = path4.posix.dirname(dir);
-    }
-  }
-  // Never infer ownership from a filename. Unrecorded private batches,
-  // interrupted moves and ambiguous journals must not enter the legacy purge.
-  async inventory(cancelled) {
-    const { keys, invalid } = this.index();
-    let unreadable = invalid;
-    const owned = [], other = [];
-    const reserved = /* @__PURE__ */ new Set();
-    const restored = [];
-    const normalize = (s) => s.normalize("NFC").toLowerCase();
-    let skipped = 0;
-    for (let i = 0; i < keys.length; i += 50) {
-      if (cancelled()) return;
-      const page = this.load(keys.slice(i, i + 50));
-      unreadable += page.invalid;
-      for (const entry of page.records) {
-        if (entry.state === "restored" || entry.notesOnly && entry.state === "moved") {
-          restored.push(entry);
-          continue;
-        }
-        if (entry.state === "pending") {
-          candidates(entry.path).forEach((p) => reserved.add(normalize(p)));
-          skipped++;
-          continue;
-        }
-        reserved.add(normalize(entry.trash));
-        try {
-          const info = stat(this.host.checkedPath(entry.trash));
-          if (info?.isFile() && info.nlink === 1 && info.size === entry.size && fileStamp(info) === entry.stamp)
-            owned.push({ path: entry.trash, size: entry.size, stamp: entry.stamp, record: entry });
-          else skipped++;
-        } catch {
-          skipped++;
-        }
-      }
-      await new Promise((resolve) => window.setTimeout(resolve, 0));
-    }
-    const dirs = [".trash"];
-    let seen = 0;
-    while (!unreadable && dirs.length) {
-      const dir = dirs.pop();
-      const absolute = this.host.checkedPath(dir);
-      if (!stat(absolute)?.isDirectory()) continue;
-      for (const name2 of fs6.readdirSync(absolute)) {
-        if (++seen % 100 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
-        if (cancelled()) return;
-        const relative2 = dir + "/" + name2;
-        if (name2.startsWith(".") || /[\\:\0]/.test(name2) || normalize(relative2) === managed.slice(0, -1) || reserved.has(normalize(relative2))) continue;
-        const info = stat(this.host.checkedPath(relative2));
-        if (info?.isDirectory()) dirs.push(relative2);
-        else if (info?.isFile() && info.nlink === 1 && attachmentPattern.test(name2))
-          other.push({ path: relative2, size: info.size, stamp: fileStamp(info) });
-      }
-    }
-    return { owned, other, restored, skipped, unreadable };
-  }
-  async purge(items, restored, progress) {
-    const errors = [];
-    let removed = 0, bytes = 0, cleared = 0;
-    const result = await this.host.batch.run([0], async (_, signal) => {
-      this.host.checkReady();
-      const current = await this.inventory(() => signal.aborted);
-      if (!current || signal.aborted) return;
-      const allowed = new Map([...current.owned, ...current.other].map((item) => [item.path, item]));
-      const forget = (record) => {
-        if (JSON.stringify(this.read(record.id)) !== JSON.stringify(record)) throw new Error("Record changed.");
-        fs6.unlinkSync(this.file(record.id));
-        cleared++;
-      };
-      for (const [i, item] of items.entries()) {
-        progress("Permanently deleting " + (i + 1) + " / " + items.length + " \xB7 " + item.path);
-        if (signal.aborted) return;
-        this.host.checkReady();
-        try {
-          const fresh = allowed.get(item.path);
-          if (!fresh || JSON.stringify(fresh) !== JSON.stringify(item)) throw new Error("Trash entry changed.");
-          const record = item.record;
-          if (record) {
-            const copy = await restoreSnapshot(this.host.checkedPath(item.path));
-            if (copy.sha256 !== record.digest || JSON.stringify(this.read(record.id)) !== JSON.stringify(record))
-              throw new Error("Copy or record changed.");
-          }
-          if (signal.aborted) return;
-          const file = this.host.checkedPath(item.path);
-          const info = stat(file);
-          if (!info?.isFile() || info.nlink !== 1 || fileStamp(info) !== item.stamp) throw new Error("File changed.");
-          fs6.unlinkSync(file);
-          removed++;
-          bytes += item.size;
-          if (record) {
-            forget(record);
-            this.prune(item.path);
-          }
-        } catch (e) {
-          errors.push(item.path + " \xB7 " + e.message);
-        }
-        if (i % 50 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
-      }
-      for (const entry of restored) {
-        if (signal.aborted) return;
-        try {
-          if (entry.state === "restored" || entry.notesOnly && entry.state === "moved") forget(entry);
-        } catch (e) {
-          errors.push(entry.path + " \xB7 " + e.message);
-        }
-      }
-    });
-    if (result.cancelled) errors.push("Cancelled.");
-    return { removed, bytes, cleared, errors };
-  }
-  async undo(entries, progress) {
-    const restored = [], errors = [];
-    const result = await this.host.batch.run([0], async (_, signal) => {
-      this.host.checkReady();
-      const git = await this.host.gitStates();
-      for (const selected of entries) {
-        if (signal.aborted) return;
-        progress("Restoring " + selected.path);
-        try {
-          const entry = this.read(selected.id);
-          if (entry.state !== "moved" || JSON.stringify(entry) !== JSON.stringify(selected)) throw new Error("Record changed. Reopen history.");
-          if (entry.notesOnly) {
-            await editNotes(this.host, entry.patches, true, signal, () => this.write({ ...entry, state: "restored" }));
-            restored.push(entry.path);
-            continue;
-          }
-          const outside = entry.git === "Ignored" || entry.git === "Untracked";
-          if (outside && await this.host.ignoredPath(entry.path) !== (entry.git === "Ignored")) {
-            throw new Error("Git ignore rules changed.");
-          }
-          const snapshot = await restoreSnapshot(this.host.checkedPath(entry.trash));
-          if (signal.aborted) return;
-          if (!snapshot.exists || snapshot.sha256 !== entry.digest || snapshot.stamp !== entry.stamp) {
-            throw new Error("Trash copy missing or changed.");
-          }
-          this.host.checkReady();
-          const target = this.host.checkedPath(entry.path);
-          const trash = this.host.checkedPath(entry.trash);
-          if (stat(target) || this.host.app.vault.getAbstractFileByPath(entry.path)) throw new Error("Original path occupied.");
-          const state = git(entry.path);
-          if (state !== (outside ? "Untracked" : entry.git) && !(entry.git === "Tracked" && state === "Modified")) throw new Error("Git status changed.");
-          const restoreFile = async () => {
-            this.host.checkReady();
-            if (signal.aborted || this.host.checkedPath(entry.trash) !== trash || this.host.checkedPath(entry.path) !== target || git(entry.path) !== state || this.host.app.vault.getAbstractFileByPath(entry.path))
-              throw new Error("Restore target changed.");
-            verifyTarget(trash, snapshot);
-            if (stat(trash).nlink !== 1) throw new Error("Unsafe trash copy.");
-            ensureRestoreParents(this.host, entry.path);
-            fs6.linkSync(trash, target);
-            for (const name2 of [entry.path, entry.trash]) {
-              const info = stat(this.host.checkedPath(name2));
-              if (!info?.isFile() || info.dev !== snapshot.dev || info.ino !== snapshot.ino || info.nlink !== 2) {
-                throw new Error("Concurrent change. Inspect both copies.");
-              }
-            }
-            fs6.unlinkSync(trash);
-          };
-          if (entry.patches) await editNotes(this.host, entry.patches, true, signal, restoreFile);
-          else await restoreFile();
-          this.prune(entry.trash);
-          restored.push(entry.path);
-          await this.write({ ...entry, state: "restored" });
-        } catch (e) {
-          errors.push(selected.path + " \xB7 " + (e.message || String(e)));
-        }
-      }
-    });
-    if (result.cancelled) errors.push("Cancelled.");
-    return { restored, errors };
+    return plan;
   }
 };
 
 // src/attachments/AttachmentScanner.ts
-var fs7 = require("fs");
+var fs8 = require("fs");
 var path5 = require("path");
 var source = /\.(md|markdown|canvas|excalidraw)$/i;
 var day = 864e5;
@@ -9156,6 +10087,9 @@ var AttachmentScanner = class {
   constructor(host) {
     this.host = host;
     this.folders = [];
+    // Only the manager's display scans may reuse text. Always resolve references
+    // again, since a new file can change the destination of an unchanged link.
+    this.displaySources = /* @__PURE__ */ new Map();
     this.history = new CleanupHistory(host);
   }
   emptyFolders() {
@@ -9193,10 +10127,11 @@ var AttachmentScanner = class {
   checkRevision(revision) {
     if (this.host.revision() !== revision) throw new Error("Vault changed. Save your work and rescan.");
   }
-  async inspect(signal, progress, project) {
+  async inspect(signal, progress, project, selected, display = false) {
     const { app, root } = this.host;
     const { vault, metadataCache } = app;
-    this.host.checkReady();
+    const notePaths = selected && new Set(selected.map((file) => file.path));
+    this.host.checkReady(notePaths);
     const revision = this.host.revision();
     const indexed = vault.getFiles();
     const files = new Map(indexed.map((f) => [f.path.normalize("NFC"), f]));
@@ -9219,10 +10154,10 @@ var AttachmentScanner = class {
       checkCancelled(signal);
       const { folder, nested } = pending.pop();
       const absolute = folder ? this.host.checkedPath(folder) : root;
-      const info = await fs7.promises.lstat(absolute);
+      const info = await fs8.promises.lstat(absolute);
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Unsafe directory: " + folder);
       directories.set(absolute, fingerprint(info));
-      const entries = await fs7.promises.readdir(absolute, { withFileTypes: true });
+      const entries = await fs8.promises.readdir(absolute, { withFileTypes: true });
       contents.set(absolute.normalize("NFC"), new Set(entries.map((e) => e.name.normalize("NFC")).filter((n) => n !== ".trash")));
       const inRepo = nested || !!folder && entries.some((e) => e.name === ".git");
       if (!inRepo && folder.startsWith(scope + "/") && visiblePath(this.host, folder)) {
@@ -9242,14 +10177,14 @@ var AttachmentScanner = class {
         if (!source.test(name2) && !attachmentPattern.test(name2)) continue;
         const file = files.get(relative2.normalize("NFC"));
         if (!file || !entry.isFile()) throw new Error("Waiting for Vault indexing: " + relative2);
-        const stat2 = await fs7.promises.lstat(this.host.checkedPath(file.path));
+        const stat2 = await fs8.promises.lstat(this.host.checkedPath(file.path));
         if (!stat2.isFile()) throw new Error("Unsafe file: " + relative2);
         if (source.test(name2)) {
           sources.set(file.path, fingerprint(stat2));
           continue;
         }
         const state = git(file.path);
-        const reason = inRepo ? "Nested Git repository" : stat2.nlink !== 1 ? "Multiple hard links" : /\.excalidraw\./i.test(name2) ? "Excalidraw resource" : open.has(file.path) ? "Open in Obsidian" : state === "Staged" || state === "Modified" ? "Pending Git changes" : Date.now() - stat2.mtimeMs < day ? "Modified in the last 24 hours" : "";
+        const reason = inRepo ? "Nested Git repository" : stat2.nlink !== 1 ? "Multiple hard links" : /\.excalidraw\./i.test(name2) ? "Excalidraw resource" : open.has(file.path) ? "Open in Obsidian" : state === "Staged" || state === "Modified" ? "Pending Git changes" : !selected && Date.now() - stat2.mtimeMs < day ? "Modified in the last 24 hours" : "";
         rows.push({
           path: file.path,
           file,
@@ -9261,19 +10196,37 @@ var AttachmentScanner = class {
         });
       }
     }
-    const refs = new AttachmentReferences(rows.map((r) => r.path), metadataCache);
+    const selection = selected && new NoteSelection(this.host, selected, rows);
+    const sourcesByPath = /* @__PURE__ */ new Map();
+    const refs = new AttachmentReferences(rows.map((r) => r.path), metadataCache, (target, source2, category) => {
+      if (selection) return selection.protect(target, source2);
+      if (category !== "Referenced") return;
+      const names = sourcesByPath.get(target) || /* @__PURE__ */ new Set();
+      names.add(source2);
+      sourcesByPath.set(target, names);
+    });
+    const next = /* @__PURE__ */ new Map();
+    let remaining = 16 * 1024 * 1024;
     let index = 0;
     for (const [name2, stamp] of sources) {
       checkCancelled(signal);
       if (index++ % 20 === 0) progress(`Checking references \xB7 ${index} / ${sources.size}`);
       const file = files.get(name2.normalize("NFC"));
+      const cached = display && this.displaySources.get(name2);
+      if (cached && cached.stamp === stamp) {
+        refs.add(file, cached.text);
+        if ((remaining -= cached.text.length * 2) >= 0) next.set(name2, cached);
+        continue;
+      }
       const absolute = this.host.checkedPath(name2);
-      const handle = await fs7.promises.open(absolute, fs7.constants.O_RDONLY | (fs7.constants.O_NOFOLLOW || 0));
+      const handle = await fs8.promises.open(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
       try {
         if (fingerprint(await handle.stat()) !== stamp) throw new Error("Source changed: " + name2);
         const bytes = await handle.readFile();
         const text = bytes.toString("utf8");
         if (text.includes("\0") || text.includes("\uFFFD") && !bytes.equals(require("buffer").Buffer.from(text))) throw new Error("Cannot verify source encoding: " + name2);
+        if (display && (remaining -= text.length * 2) >= 0) next.set(name2, { stamp, text });
+        if (selection?.take(file, text, bytes.length, stamp, git)) continue;
         const proposed = project ? project(file, text) : text;
         refs.add(file, proposed, proposed !== text);
       } finally {
@@ -9282,23 +10235,36 @@ var AttachmentScanner = class {
     }
     for (const row of rows) {
       const finding = refs.get(row.path);
+      if (sourcesByPath.has(row.path)) row.sources = Array.from(sourcesByPath.get(row.path));
       if (finding && (row.category === "Orphaned" || finding.category === "Referenced")) Object.assign(row, finding);
     }
     rows.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
     const sourceFiles = /* @__PURE__ */ new Map();
     for (const [name2, stamp] of sources) sourceFiles.set(path5.join(root, name2), stamp);
     const inventory = { folders, rows, sourceFiles, directories, contents, revision, git };
-    await this.verify(inventory, signal);
+    if (display) progress("Verifying files and folders\u2026");
+    await this.verify(inventory, signal, notePaths);
+    if (display) this.displaySources = next;
+    if (selection && notePaths) {
+      for (const leaf of app.workspace.getLeavesOfType("markdown")) {
+        const view = leaf.view;
+        if (!view.file || notePaths.has(view.file.path)) continue;
+        const draft = view.getViewData?.();
+        if (typeof draft !== "string") throw new Error("Cannot verify editor references: " + view.file.path);
+        refs.add(view.file, draft, true);
+      }
+      inventory.plan = selection.plan(rows);
+    }
     return inventory;
   }
   // Recheck on-disk sources too: external changes can precede Obsidian's events.
-  async verify(inventory, signal) {
+  async verify(inventory, signal, notePaths) {
     this.checkRevision(inventory.revision);
     checkCancelled(signal);
     let start = Date.now(), count = 0;
     for (const group of [inventory.directories, inventory.sourceFiles]) {
       for (const [absolute, stamp] of group) {
-        if (fingerprint(fs7.lstatSync(absolute)) !== stamp) {
+        if (fingerprint(fs8.lstatSync(absolute)) !== stamp) {
           throw new Error("Files changed during the check. Rescan before continuing.");
         }
         if (++count % 64 === 0 && Date.now() - start >= 6) {
@@ -9310,18 +10276,69 @@ var AttachmentScanner = class {
       }
     }
     this.checkRevision(inventory.revision);
-    this.host.checkReady();
+    this.host.checkReady(notePaths);
     checkCancelled(signal);
   }
-  async scan(progress, project) {
+  async scan(progress, project, display = false) {
     let rows = [];
     const result = await this.host.batch.run([0], async (_, signal) => {
-      const inventory = await this.inspect(signal, progress, project);
+      const inventory = await this.inspect(signal, progress, project, void 0, display && !project);
       rows = inventory.rows;
       this.folders = inventory.folders;
     });
     if (result.cancelled) throw new Error("Scan cancelled.");
     return rows;
+  }
+  async reviewNotes(files, progress) {
+    let plan;
+    const result = await this.host.batch.run([0], async (_, signal) => {
+      await saveSelectedNotes(this.host, files, signal, progress);
+      checkCancelled(signal);
+      plan = (await this.inspect(signal, progress, void 0, files)).plan;
+    });
+    if (result.cancelled) throw new Error("Scan cancelled.");
+    return plan;
+  }
+  async deleteNotes(plan, progress) {
+    const rows = [...plan.notes, ...plan.exclusive];
+    const records = [];
+    let moved = 0;
+    let folders = { removed: [], skipped: [] };
+    await this.host.batch.run([0], async (_, signal) => {
+      this.host.checkReady(new Set(plan.notes.map((row) => row.path)));
+      const batch = this.history.start();
+      let inventory;
+      try {
+        for (const row of rows) {
+          checkCancelled(signal);
+          progress("Preparing recovery \xB7 " + row.path);
+          const record = await this.history.prepare(batch, row);
+          record.noteBatch = rows.length;
+          record.id += "-notes";
+          await this.history.begin(record);
+          records.push(record);
+        }
+        inventory = await this.inspect(signal, progress, void 0, plan.notes.map((r) => r.file));
+        const fresh = new Map([...inventory.plan.notes, ...inventory.plan.exclusive].map((r) => [r.path, r]));
+        if (fresh.size !== rows.length) throw new Error("Reference changes detected. Review again.");
+        for (const row of rows) {
+          const next = fresh.get(row.path);
+          if (!next || next.file !== row.file || next.stamp !== row.stamp || next.git !== row.git || inventory.git(row.path) !== row.git || this.host.app.vault.getAbstractFileByPath(row.path) !== row.file || fingerprint(fs8.lstatSync(this.host.checkedPath(row.path))) !== row.stamp)
+            throw new Error("File or references changed. Review again: " + row.path);
+        }
+        checkCancelled(signal);
+        for (const record of records) {
+          this.history.transfer(record);
+          moved++;
+        }
+        for (const record of records) await this.history.finish(record);
+      } catch (error) {
+        await this.history.rollbackNotes(records, moved);
+        throw error;
+      }
+      folders = await removeFolders(this.host, folderPlan(inventory.folders, rows.map((r) => r.path)), signal, progress, /* @__PURE__ */ new Set());
+    });
+    return { ...folders, batch: records[0].batch };
   }
   // Projection is only used to populate the dialog. Rebuild from real files
   // and the live metadata index after saving edits, before any image moves.
@@ -9337,7 +10354,7 @@ var AttachmentScanner = class {
         await new Promise((resolve) => window.setTimeout(resolve, 150));
         continue;
       }
-      const stat2 = fs7.lstatSync(this.host.checkedPath(row.path));
+      const stat2 = fs8.lstatSync(this.host.checkedPath(row.path));
       if (signal.aborted || !stat2.isFile() || fingerprint(stat2) !== row.stamp || this.host.app.vault.getAbstractFileByPath(row.path) !== row.file) throw new Error("Image changed.");
       this.history.transfer(record);
       this.folders = inventory.folders;
@@ -9365,14 +10382,15 @@ var AttachmentScanner = class {
         skipped.push(row.path + " \xB7 Unsupported path");
         continue;
       }
-      const base = path5.basename(row.path);
-      if (flat.has(base) || fs7.existsSync(this.host.checkedPath(".trash/" + base))) duplicates.add(row.path);
-      flat.add(base);
+      const base2 = path5.basename(row.path);
+      if (flat.has(base2) || fs8.existsSync(this.host.checkedPath(".trash/" + base2))) duplicates.add(row.path);
+      flat.add(base2);
       ready.push(next);
     }
     return { ready, skipped, duplicates, folders: folderPlan(this.folders, ready.map((row) => row.path)) };
   }
   async clean(selection, progress) {
+    let batchId = "";
     const moved = [], issues = [];
     let cleanup = { removed: [], skipped: [] };
     if (!selection.length || selection.some((row) => row.category !== "Orphaned") || new Set(selection.map((row) => row.path)).size !== selection.length) throw new Error("Select orphaned attachments first.");
@@ -9380,7 +10398,7 @@ var AttachmentScanner = class {
     try {
       const batch = await this.host.batch.run([0], async (_, signal) => {
         this.host.checkReady();
-        const batchId = this.history.start();
+        batchId = this.history.start();
         const inventory = await this.inspect(signal, progress);
         const fresh = new Map(inventory.rows.map((row) => [row.path, row]));
         for (const row of selection) {
@@ -9408,7 +10426,7 @@ var AttachmentScanner = class {
           app.workspace.iterateAllLeaves((leaf) => {
             if (leaf.view?.file?.path === row.path) throw new Error("Attachment is open: " + row.path);
           });
-          const stat2 = fs7.lstatSync(absolute);
+          const stat2 = fs8.lstatSync(absolute);
           if (!stat2.isFile() || fingerprint(stat2) !== row.stamp || row.file.path !== row.path || app.vault.getAbstractFileByPath(row.path) !== row.file) throw new Error("Attachment changed: " + row.path);
           try {
             this.history.transfer(record);
@@ -9424,9 +10442,9 @@ var AttachmentScanner = class {
           const original = inventory.contents.get(parent.normalize("NFC"));
           if (!original) throw new Error("Attachment directory changed. Rescan.");
           original.delete(path5.basename(absolute).normalize("NFC"));
-          const parentStat = fs7.lstatSync(parent);
+          const parentStat = fs8.lstatSync(parent);
           if (!parentStat.isDirectory() || parentStat.isSymbolicLink()) throw new Error("Unsafe directory after move.");
-          const names = fs7.readdirSync(parent).filter((n) => n !== ".trash");
+          const names = fs8.readdirSync(parent).filter((n) => n !== ".trash");
           if (names.length !== original.size || names.some((n) => !original.has(n.normalize("NFC")))) {
             throw new Error("Directory changed during cleanup. Rescan.");
           }
@@ -9436,9 +10454,9 @@ var AttachmentScanner = class {
         }
         cleanup = await removeFolders(this.host, folderPlan(inventory.folders, moved), signal, progress);
       });
-      return { moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: batch.cancelled ? "Cancelled." : "" };
+      return { batchId, moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: batch.cancelled ? "Cancelled." : "" };
     } catch (e) {
-      return { moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: e.message || String(e) };
+      return { batchId, moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: e.message || String(e) };
     }
   }
 };
@@ -9447,29 +10465,83 @@ var AttachmentScanner = class {
 function total(rows) {
   return size(rows.reduce((sum, r) => sum + r.size, 0));
 }
-var AttachmentManagerModal = class extends import_obsidian3.Modal {
-  constructor(host, dismissed, remoteSource) {
+var preferencesKey = "vault-version-control:attachment-view";
+var categories = ["All files", "Orphaned", "Referenced", "Protected", "Uncertain", "Empty folders"];
+function mediaType(row) {
+  if (/\.pdf$/i.test(row.path)) return "PDF";
+  if (/\.(mp3|m4a|ogg|wav|flac)$/i.test(row.path)) return "Audio";
+  if (/\.(webm|mp4|mov|mkv|ogv|3gp)$/i.test(row.path)) return "Video";
+  return "Images";
+}
+var AttachmentManagerModal = class extends import_obsidian7.Modal {
+  constructor(host, dismissed, remoteSource, start) {
     super(host.app);
     this.host = host;
     this.dismissed = dismissed;
     this.remoteSource = remoteSource;
+    this.start = start;
     this.selected = /* @__PURE__ */ new Set();
     this.rows = [];
     this.closed = false;
     this.running = false;
-    this.localState = { page: 0, query: "" };
-    this.directory = "";
-    this.extension = "";
-    this.order = "";
+    this.states = /* @__PURE__ */ new Map();
+    this.filters = /* @__PURE__ */ new Map();
+    this.expanded = /* @__PURE__ */ new Map();
+    this.type = "";
+    this.scanRevision = -1;
+    this.selectedOnly = false;
     this.trashView = 0;
     this.folderSelection = /* @__PURE__ */ new Set();
     this.category = "Orphaned";
+    const saved = host.app.loadLocalStorage?.(preferencesKey);
+    this.preferences = {
+      compact: saved?.compact === true,
+      grouped: saved?.grouped === true,
+      thumbnails: saved?.thumbnails !== false,
+      section: saved?.section || "Local files",
+      category: categories.includes(saved?.category) ? saved.category : "Orphaned",
+      orders: { ...saved?.orders },
+      pages: { ...saved?.pages }
+    };
     this.scanner = new AttachmentScanner(host);
+    this.brokenPanel = new BrokenLinks(host, this.scanner.history, () => this.close(), (entries) => this.confirmUndo(entries, () => this.broken()));
+    this.trashPanel = new TrashPanel(
+      this.scanner.history,
+      (entries) => this.confirmUndo(entries),
+      (items, records, label) => this.reviewPurge(items, records, label)
+    );
+  }
+  state(name2) {
+    if (!this.states.has(name2)) this.states.set(name2, { page: 0, query: "" });
+    return this.states.get(name2);
+  }
+  get localState() {
+    return this.state(this.category);
+  }
+  remember() {
+    this.host.app.saveLocalStorage?.(preferencesKey, this.preferences);
+  }
+  invalidate() {
+    this.scanRevision = -1;
+    this.trashBytes = void 0;
+    if (this.staleLabel) this.staleLabel.textContent = "Vault changed \xB7 Rescan for current results";
   }
   onOpen() {
     this.modalEl.classList.add("vvc-attachments");
-    if (this.remoteSource === void 0) void this.scan();
-    else this.showRemote();
+    this.category = this.start === "Orphaned" ? "Orphaned" : this.preferences.category;
+    const page = this.preferences.pages[this.category];
+    if (!this.start && Number.isSafeInteger(page) && page > 0) this.localState.page = page;
+    if (this.remoteSource !== void 0) return this.showRemote();
+    switch (this.start || this.preferences.section) {
+      case "Remote attachments":
+        return this.showRemote();
+      case "Trash":
+        return this.history();
+      case "Broken links":
+        return this.broken();
+      default:
+        void this.scan();
+    }
   }
   onClose() {
     this.closed = true;
@@ -9485,12 +10557,17 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     return root;
   }
   section(current) {
+    if (this.preferences.section !== current || this.preferences.category !== this.category) {
+      this.preferences.section = current;
+      this.preferences.category = this.category;
+      this.remember();
+    }
     this.trashView++;
     const root = this.header("Attachment Management");
     const nav = el(root, "nav", "vvc-attachment-nav");
     nav.setAttribute("aria-label", "Attachment sections");
     const sections = {
-      "Local files": () => void this.scan(),
+      "Local files": () => this.scanRevision === this.host.revision() ? this.preview() : void this.scan(),
       "Remote attachments": () => this.showRemote(),
       "Broken links": () => this.broken(),
       "Trash": () => this.history()
@@ -9498,11 +10575,6 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     for (const [name2, go] of Object.entries(sections)) {
       const button = action(nav, name2, () => {
         if (this.closed || this.running || this.host.batch.active || current === name2) return;
-        this.remote?.dispose();
-        this.remote = void 0;
-        this.folderSelection.clear();
-        this.selected.clear();
-        this.rows = [];
         go();
       });
       if (name2 === current) button.setAttribute("aria-current", "page");
@@ -9510,11 +10582,11 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     return root;
   }
   showRemote() {
-    this.remote = new RemoteAttachmentPanel(this.host, this.remoteSource ?? null, () => this.close(), this.contentEl, (title) => {
+    this.remote ?? (this.remote = new RemoteAttachmentPanel(this.host, this.remoteSource ?? null, () => this.close(), this.contentEl, (title2) => {
       const root = this.section("Remote attachments");
-      if (title !== "Remote attachments") el(root, "h3", "", title);
+      if (title2 !== "Remote attachments") el(root, "h3", "", title2);
       return root;
-    });
+    }));
     void this.remote.scan();
   }
   broken() {
@@ -9524,27 +10596,16 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       const bar = el(root, "div", "vvc-attachment-bar");
       el(bar, "span", "", quantity(links.length, "unresolved local link") + " \xB7 Entire vault");
       action(bar, "Rescan", () => this.broken());
-      pagedList(root, links, {
-        empty: "No broken local attachment links in the Obsidian index.",
-        placeholder: "Filter by note or missing attachment",
-        matches: (link, q) => [link.source, link.target].some((name2) => name2.toLowerCase().includes(q)),
-        render: (list, link) => {
-          const row = el(list, "div", "vvc-attachment-row");
-          const details = el(row, "div", "vvc-attachment-path");
-          el(details, "div", "", link.target);
-          el(details, "small", "", link.source);
-          action(row, "Open note", () => openNote(this.host.app, link.source, () => this.close()));
-        }
-      });
+      this.brokenPanel.render(root, links);
     } catch (e) {
       el(root, "p", "vvc-attachment-warning", problem(e));
     }
   }
-  busy(title) {
+  busy(title2) {
     this.running = true;
-    const root = this.header(title);
+    const root = this.header(title2);
     const meter = el(root, "progress", "vvc-bulk-progress");
-    meter.setAttribute("aria-label", title);
+    meter.setAttribute("aria-label", title2);
     const update = taskProgress(root, this.host.batch);
     return (message) => {
       const counts = /(\d+) \/ (\d+)/.exec(message);
@@ -9557,45 +10618,113 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
   }
   async scan(retry) {
     if (this.running || this.closed) return;
-    this.folderSelection.clear();
-    this.selected.clear();
-    this.localState = { page: 0, query: "" };
-    this.directory = this.extension = this.order = "";
-    this.rows = [];
+    const previous = new Map([...this.selected].map((row) => [row.path, row]));
+    const oldFolders = new Map([...this.folderSelection].map((folder) => [folder.path, folder.identity]));
     try {
-      this.rows = await this.scanner.scan(this.busy("Scanning attachments"));
+      this.scanRevision = -1;
+      this.rows = await this.scanner.scan(this.busy("Scanning attachments"), void 0, true);
+      this.scanRevision = this.host.revision();
+      this.selected.clear();
+      this.folderSelection.clear();
+      if (!retry) {
+        for (const row of this.rows) {
+          const old = previous.get(row.path);
+          if (old && row.category === "Orphaned" && old.file === row.file && old.stamp === row.stamp && old.git === row.git)
+            this.selected.add(row);
+        }
+        for (const folder of this.scanner.emptyFolders())
+          if (oldFolders.get(folder.path) === folder.identity) this.folderSelection.add(folder);
+        if (previous.size > this.selected.size) new import_obsidian7.Notice("Changed or protected files were removed from the selection.");
+      }
+      if (!this.selected.size) this.selectedOnly = false;
       if (retry) {
         this.category = "Orphaned";
+        this.filters.delete(this.category);
+        this.states.delete(this.category);
+        this.selectedOnly = false;
         for (const row of this.rows) if (retry.has(row.path) && row.category === "Orphaned") this.selected.add(row);
-        new import_obsidian3.Notice(`${this.selected.size} of ${retry.size} remaining files still eligible. Review before moving.`);
+        new import_obsidian7.Notice(`${this.selected.size} of ${retry.size} remaining files still eligible. Review before moving.`);
       }
       if (!this.closed) this.preview();
     } catch (e) {
       if (this.closed) return;
       const root = this.section("Local files");
       el(root, "h3", "", "Scan incomplete");
-      el(root, "p", "vvc-modal-copy", problem(e));
+      const message = problem(e);
+      const hint = /ENOENT|index/i.test(message) ? "Wait for the vault index, then rescan." : /EACCES|EPERM/i.test(message) ? "Check file permissions, then rescan." : /changed/i.test(message) ? "Files changed during scanning. Retry when edits finish." : message;
+      el(root, "p", "vvc-modal-copy", hint);
+      if (hint !== message) {
+        const details = el(root, "details");
+        el(details, "summary", "", "Details");
+        el(details, "small", "", message);
+      }
       action(root, "Rescan", () => void this.scan());
     } finally {
       this.running = false;
     }
   }
+  resetFilters() {
+    this.filters.delete(this.category);
+    this.states.delete(this.category);
+    this.states.delete("selected");
+    this.preview();
+  }
   preview() {
     const root = this.section("Local files");
     const summary = el(root, "div", "vvc-attachment-bar");
     const orphans = this.rows.filter((r) => r.category === "Orphaned");
-    el(summary, "span", "", `Entire vault \xB7 ${quantity(this.rows.length, "attachment")} \xB7 ${total(orphans)} orphaned`);
+    const prefs = this.preferences;
+    const stats = el(summary, "details", "vvc-stats");
+    el(stats, "summary", "", quantity(this.rows.length, "attachment") + " \xB7 " + total(this.rows) + " \xB7 " + total(orphans) + " orphaned");
+    const breakdown = el(stats, "div", "vvc-attachment-bar");
+    for (const type of ["Images", "PDF", "Audio", "Video"]) {
+      const items = this.rows.filter((row) => mediaType(row) === type);
+      if (!items.length) continue;
+      action(breakdown, type + " \xB7 " + items.length + " \xB7 " + total(items), () => {
+        this.type = type;
+        this.category = "All files";
+        this.resetFilters();
+      });
+    }
+    const trash = action(breakdown, "Trash \xB7 View", () => this.history());
+    stats.addEventListener("toggle", async () => {
+      if (!stats.open) return;
+      if (this.trashBytes === void 0) {
+        trash.textContent = "Trash \xB7 Checking\u2026";
+        const view = this.trashView;
+        try {
+          const result = await this.scanner.history.inventory(() => view !== this.trashView || !stats.open);
+          if (!result || view !== this.trashView) return;
+          this.trashBytes = [...result.owned, ...result.other].reduce((sum, item) => sum + item.size, 0);
+        } catch {
+          trash.textContent = "Trash \xB7 View";
+          return;
+        }
+      }
+      trash.textContent = "Trash \xB7 " + size(this.trashBytes);
+    });
+    this.staleLabel = el(summary, "small", "vvc-scan-warning");
+    if (this.scanRevision !== this.host.revision()) this.invalidate();
+    const toggle = (key2, label) => {
+      action(summary, label, () => {
+        prefs[key2] = !prefs[key2];
+        this.remember();
+        this.preview();
+      });
+    };
+    if (this.category !== "Empty folders") {
+      toggle("grouped", prefs.grouped ? "List view" : "Group by folder");
+      toggle("thumbnails", prefs.thumbnails ? "Hide thumbnails" : "Show thumbnails");
+      toggle("compact", prefs.compact ? "Comfortable" : "Compact");
+    }
     action(summary, "Rescan", () => void this.scan());
     const tabs = el(root, "div", "vvc-attachment-tabs");
     const folders = this.scanner.emptyFolders();
-    for (const category of ["Orphaned", "Referenced", "Protected", "Uncertain", "Empty folders"]) {
-      const count = category === "Empty folders" ? folders.length : this.rows.filter((r) => r.category === category).length;
-      const button = action(tabs, category + " \xB7 " + count, () => {
+    for (const category of categories) {
+      const count2 = category === "All files" ? this.rows.length : category === "Empty folders" ? folders.length : this.rows.filter((r) => r.category === category).length;
+      const button = action(tabs, category + " \xB7 " + count2, () => {
         if (this.category === category) return;
-        this.localState = { page: 0, query: "" };
-        this.directory = this.extension = "";
-        this.folderSelection.clear();
-        this.selected.clear();
+        this.type = "";
         this.category = category;
         this.preview();
       });
@@ -9606,62 +10735,155 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       return;
     }
     const selectable = this.category === "Orphaned";
-    let rows = this.rows.filter((r) => r.category === this.category);
-    if (selectable) {
-      const filters = el(root, "div", "vvc-attachment-bar vvc-bulk-filters");
+    const only = selectable && this.selectedOnly;
+    let rows = this.rows.filter((row) => this.category === "All files" || row.category === this.category);
+    const controls = el(root, "div", "vvc-attachment-bar vvc-bulk-filters");
+    if (this.type) {
+      rows = rows.filter((row) => mediaType(row) === this.type);
+      action(controls, this.type + " \xD7", () => {
+        this.type = "";
+        this.preview();
+      });
+    }
+    const filters = this.filters.get(this.category) || { directory: "", extension: "", order: prefs.orders[this.category] || "", usage: "" };
+    this.filters.set(this.category, filters);
+    const state = only ? this.state("selected") : this.localState;
+    const count = (row) => row.sources?.length || 0;
+    if (only) {
+      rows = [...this.selected];
+      el(controls, "strong", "", "Selected attachments");
+    } else {
       const filter = (label, key2, values) => {
-        const input = el(filters, "select", "dropdown");
-        input.setAttribute("aria-label", label);
-        el(input, "option", "", label).value = "";
-        for (const value of values) el(input, "option", "", value).value = value;
-        input.value = this[key2];
-        input.addEventListener("change", () => {
-          this[key2] = input.value;
-          this.localState.page = 0;
+        if (!values.includes(filters[key2])) filters[key2] = "";
+        dropdown(controls, label, values, filters[key2], (value) => {
+          filters[key2] = value;
+          if (key2 === "order") {
+            prefs.orders[this.category] = value;
+            this.remember();
+          }
+          state.page = state.scroll = 0;
           this.preview();
         });
       };
-      const directory = (row) => row.path.slice(0, row.path.lastIndexOf("/") + 1) || "/";
+      const directory = directoryOf;
       const extension = (row) => row.path.split(".").pop().toLowerCase();
       filter("All folders", "directory", [...new Set(rows.map(directory))].sort());
       filter("All types", "extension", [...new Set(rows.map(extension))].sort());
-      filter("Largest first", "order", ["Smallest first", "Path A\u2013Z"]);
-      rows = rows.filter((r) => (!this.directory || directory(r) === this.directory) && (!this.extension || extension(r) === this.extension));
-      if (this.order === "Smallest first") rows.reverse();
-      if (this.order === "Path A\u2013Z") rows.sort((a, b) => a.path.localeCompare(b.path));
+      const order = ["Smallest first", "Path A\u2013Z"];
+      if (this.category === "Referenced") {
+        order.push("Most references", "Fewest references");
+        filter("All references", "usage", ["One note", "Shared"]);
+        if (filters.usage) rows = rows.filter((row) => filters.usage === "Shared" ? count(row) > 1 : count(row) === 1);
+      }
+      filter("Largest first", "order", order);
+      rows = rows.filter((row) => (!filters.directory || directory(row) === filters.directory) && (!filters.extension || extension(row) === filters.extension));
+      if (filters.order === "Smallest first") rows.reverse();
+      if (filters.order === "Path A\u2013Z") rows.sort((a, b) => a.path.localeCompare(b.path));
+      if (filters.order === "Most references") rows.sort((a, b) => count(b) - count(a));
+      if (filters.order === "Fewest references") rows.sort((a, b) => count(a) - count(b));
     }
     let page = [];
-    let status, review;
+    let matches = /* @__PURE__ */ new Set();
+    let status, warning, review, show;
+    let hidden = [];
     const update = () => {
       if (!status) return;
-      const hidden = this.selected.size - page.filter((r) => this.selected.has(r)).length;
-      status.textContent = `${this.selected.size} selected \xB7 ${total([...this.selected])}` + (hidden ? ` \xB7 ${hidden} off page` : "");
+      hidden = [...this.selected].filter((row) => !matches.has(row));
+      const other = this.selected.size - hidden.length - page.filter((row) => this.selected.has(row)).length;
+      status.textContent = this.selected.size + " selected \xB7 " + total([...this.selected]) + (other ? " \xB7 " + other + " on other pages" : "");
+      warning.hidden = !hidden.length;
+      warningText.textContent = hidden.length + " selected outside current filters";
+      show.disabled = !only && !this.selected.size;
       review.disabled = !this.selected.size;
+      review.textContent = this.selected.size ? "Review selection (" + this.selected.size + ")" : "Review selection";
     };
     const select = (items) => items.forEach((row) => this.selected.add(row));
-    const draw = pagedList(root, rows, {
+    let anchor;
+    const gallery = {
+      rows: () => [...matches],
+      selected: selectable ? this.selected : void 0,
+      refresh: () => this.preview(),
+      thumbnails: prefs.thumbnails
+    };
+    const render = (list, row) => {
+      if (prefs.compact) list.classList.add("vvc-compact");
+      this.row(list, row, selectable ? (shift) => {
+        if (shift && anchor && matches.has(anchor)) {
+          const ordered = [...matches];
+          const i = ordered.indexOf(anchor), j = ordered.indexOf(row);
+          const checked = this.selected.has(row);
+          for (const item of ordered.slice(Math.min(i, j), Math.max(i, j) + 1)) {
+            if (checked) this.selected.add(item);
+            else this.selected.delete(item);
+          }
+        }
+        anchor = row;
+        if (only) this.preview();
+        else if (shift || prefs.grouped) draw();
+        else update();
+      } : void 0, gallery);
+    };
+    const visible = (items, filtered) => {
+      page = items;
+      if (!only && !state.query && !filters.directory && !filters.extension && !filters.usage && !this.type && (prefs.pages[this.category] || 0) !== state.page) {
+        prefs.pages[this.category] = state.page;
+        this.remember();
+      }
+      matches = new Set(filtered);
+      reset.hidden = !!matches.size || !state.query && !filters.directory && !filters.extension && !filters.usage;
+      update();
+    };
+    const reset = action(controls, "Clear filters", () => {
+      this.type = "";
+      this.resetFilters();
+    });
+    const draw = prefs.grouped ? folderView(root, controls, rows, {
+      state,
+      render,
+      visible,
+      expanded: this.expanded,
+      selected: gallery.selected,
+      order: filters.order
+    }) : pagedList(root, rows, {
       placeholder: "Filter by path",
-      state: this.localState,
-      matches: (row, q) => row.path.toLowerCase().includes(q),
-      render: (list, row) => this.row(list, row, update),
+      state,
+      searchParent: controls,
+      matches: matchAttachment,
+      render,
+      visible,
       select: selectable ? select : void 0,
       selectAll: selectable ? select : void 0,
-      visible: (items) => {
-        page = items;
-        update();
-      },
-      empty: "No attachments in this category."
+      empty: !only && selectable && !orphans.length ? "No orphaned attachments found. All scanned files are referenced or protected." : "No matching attachments."
     });
     if (!selectable) return;
+    warning = el(root, "div", "vvc-attachment-bar vvc-attachment-warning");
+    const warningText = el(warning, "strong");
+    action(warning, "Deselect hidden", () => {
+      for (const row of hidden) this.selected.delete(row);
+      this.preview();
+    });
     const footer = el(root, "div", "vvc-attachment-bar");
     status = el(footer, "span");
     status.setAttribute("role", "status");
-    action(footer, "Clear selection", () => {
-      this.folderSelection.clear();
-      this.selected.clear();
+    if (!only) action(footer, "Invert matches", () => {
+      for (const item of matches) {
+        if (this.selected.has(item)) this.selected.delete(item);
+        else this.selected.add(item);
+      }
       draw();
     });
-    review = action(footer, "Review selection", () => void this.confirmSelection(), "mod-cta");
+    show = action(footer, only ? "Back to results" : "View selected", () => {
+      this.selectedOnly = !only;
+      this.states.delete("selected");
+      this.preview();
+    });
+    action(footer, "Clear selection", () => {
+      this.selected.clear();
+      this.selectedOnly = false;
+      if (only) this.preview();
+      else draw();
+    });
+    review = action(footer, "Review selection", () => void this.confirmSelection(hidden.length), "mod-cta");
     update();
   }
   folderList(root, folders) {
@@ -9670,10 +10892,15 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     el(root, "p", "vvc-modal-copy", `Only empty folders under ${attachmentRoot(this.host)}/. Parents are removed only if all their contents are removed first.`);
     let status, review;
     let visible = [];
+    let matches = /* @__PURE__ */ new Set();
+    let outside = [];
+    let clearHidden;
     const update = () => {
       if (!status) return;
-      const hidden = selected.size - visible.filter((item) => selected.has(item)).length;
-      status.textContent = selected.size + " selected" + (hidden ? " \xB7 " + hidden + " off page" : "");
+      outside = [...selected].filter((item) => !matches.has(item));
+      const other = selected.size - outside.length - visible.filter((item) => selected.has(item)).length;
+      status.textContent = selected.size + " selected" + (other ? " \xB7 " + other + " on other pages" : "") + (outside.length ? " \xB7 " + outside.length + " outside current filters" : "");
+      clearHidden.hidden = !outside.length;
       review.disabled = !selected.size;
     };
     const draw = pagedList(root, folders, {
@@ -9681,8 +10908,9 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       placeholder: "Filter by folder path",
       matches: (item, q) => item.path.toLowerCase().includes(q),
       empty: "No empty attachment folders.",
-      visible: (page) => {
+      visible: (page, filtered) => {
         visible = page;
+        matches = new Set(filtered);
         update();
       },
       select,
@@ -9704,6 +10932,10 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     const footer = el(root, "div", "vvc-attachment-bar");
     status = el(footer, "span");
     status.setAttribute("role", "status");
+    clearHidden = action(footer, "Deselect hidden", () => {
+      for (const item of outside) selected.delete(item);
+      draw();
+    });
     action(footer, "Clear selection", () => {
       selected.clear();
       draw();
@@ -9726,12 +10958,12 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     if (this.closed || this.running) return;
     try {
       const { removed, skipped } = await this.scanner.cleanFolders(items, this.busy("Checking empty folders"));
-      const title = `Removed ${removed.length} of ${quantity(items.length, "empty folder")}`;
+      const title2 = `Removed ${removed.length} of ${quantity(items.length, "empty folder")}`;
       if (this.closed) {
-        new import_obsidian3.Notice(title);
+        new import_obsidian7.Notice(title2);
         return;
       }
-      const root = this.header(title);
+      const root = this.header(title2);
       pagedList(root, [...skipped, ...removed], { empty: "No folders removed.", render: (list, item, i) => {
         el(list, "div", i < skipped.length ? "vvc-attachment-warning" : "vvc-attachment-row", item);
       } });
@@ -9740,33 +10972,41 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       action(footer, "Done", () => this.close(), "mod-cta");
     } catch (e) {
       if (!this.closed) {
-        new import_obsidian3.Notice(problem(e));
+        new import_obsidian7.Notice(problem(e));
         this.preview();
       }
     } finally {
       this.running = false;
     }
   }
-  row(list, row, update) {
+  row(list, row, update, gallery) {
     const selectable = update && row.category === "Orphaned";
-    const line = el(list, selectable ? "label" : "div", "vvc-attachment-row");
+    const line = el(list, "div", "vvc-attachment-row vvc-media-row");
     if (selectable) {
       const box = el(line, "input");
       box.type = "checkbox";
+      box.setAttribute("aria-label", row.path);
       box.checked = this.selected.has(row);
+      let shift = false;
+      box.addEventListener("click", (event) => {
+        shift = shift || event.shiftKey;
+      });
       box.addEventListener("change", () => {
         if (box.checked) this.selected.add(row);
         else this.selected.delete(row);
-        update();
+        update(shift);
+        shift = false;
+      });
+      line.addEventListener("click", (event) => {
+        if (!event.target.closest("button,input,details")) {
+          shift = event.shiftKey;
+          box.click();
+        }
       });
     }
-    const details = el(line, "div", "vvc-attachment-path");
-    el(details, "div", "", row.path);
-    if (row.category !== "Orphaned") el(details, "small", "", row.reason);
-    el(line, "span", "vvc-attachment-size", size(row.size));
-    el(line, "span", "vvc-attachment-state", row.git);
+    renderAttachment(line, row, this.host, () => this.close(), gallery);
   }
-  async confirmSelection() {
+  async confirmSelection(hidden = 0) {
     const selection = [...this.selected];
     if (!selection.length || this.running || this.closed) return;
     try {
@@ -9774,6 +11014,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       if (this.closed) return;
       const root = this.header("Move selected attachments to trash?");
       el(root, "p", "vvc-modal-copy", `${quantity(selection.length, "file")} \xB7 ${ready.length} ready (${total(ready)}) \xB7 ${skipped.length} skipped`);
+      if (hidden) el(root, "p", "vvc-attachment-warning", hidden + " selected outside the filters are included in this review.");
       el(root, "p", "vvc-modal-copy", "References will be checked again. Paths are preserved in a separate batch in .trash. Restore from Trash. Moving files does not free disk space.");
       el(root, "p", "vvc-modal-copy", `Newly empty attachment folders are removed automatically (estimated: ${folders.length}). Restoring files recreates missing subfolders.`);
       if (duplicates.size) el(root, "p", "vvc-modal-copy", `${duplicates.size} name collisions \xB7 Existing trash copies will be kept.`);
@@ -9788,17 +11029,17 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       });
       const footer = el(root, "div", "vvc-modal-actions");
       action(footer, "Back", () => this.preview());
-      action(footer, "Move to trash", () => void this.move(ready), "mod-warning").disabled = !ready.length;
+      action(footer, "Move to trash (" + ready.length + ")", () => void this.move(ready), "mod-warning").disabled = !ready.length;
     } catch (e) {
       if (!this.closed) {
-        new import_obsidian3.Notice(problem(e));
+        new import_obsidian7.Notice(problem(e));
         this.preview();
       }
     } finally {
       this.running = false;
     }
   }
-  async storage(bar, view) {
+  async storage(bar, view, loaded) {
     try {
       await new Promise((resolve) => window.setTimeout(resolve, 0));
       if (this.trashView !== view) return;
@@ -9806,12 +11047,17 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       if (!data || this.trashView !== view) return;
       const { owned, other, restored, skipped, unreadable } = data;
       bar.replaceChildren();
+      this.trashBytes = [...owned, ...other].reduce((sum, item) => sum + item.size, 0);
+      loaded([...owned.map((item) => item.record), ...restored]);
+      el(bar, "strong", "", "Verified trash files \xB7 " + total([...owned, ...other]));
       const group = (label, items, records, button) => {
         const line = el(bar, "div", "vvc-attachment-bar");
         el(line, "span", "", `${label} \xB7 ${quantity(items.length, "file")} \xB7 ${total(items)}`);
         action(line, button, () => this.reviewPurge(items, records, label)).disabled = !items.length && !records.length;
       };
       group("Plugin trash" + (restored.some((r) => r.notesOnly && r.state === "moved") ? " \xB7 " + quantity(restored.filter((r) => r.notesOnly && r.state === "moved").length, "reference edit") : ""), owned, restored, "Empty plugin trash\u2026");
+      const cleared = restored.filter((record) => record.state === "restored");
+      if (cleared.length) action(bar, "Clear restored records\u2026", () => this.reviewPurge([], cleared, "Restored records"));
       if (!unreadable) group("Other trash attachments", other, [], "Review other files\u2026");
       else el(bar, "p", "vvc-attachment-warning", "Other trash unavailable while cleanup records are unreadable.");
       if (skipped) el(bar, "p", "vvc-attachment-warning", skipped + " unverified or missing copies excluded.");
@@ -9823,14 +11069,27 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     this.trashView++;
     const root = this.header(scope);
     el(root, "p", "vvc-attachment-warning", items.length ? `Permanently delete ${quantity(items.length, "file")} (${total(items)})? This cannot be undone.` : "Permanently clear recovery records? This cannot be undone.");
+    const notes = items.filter((item) => item.record?.noteBatch && /\.(md|markdown)$/i.test(item.record.path));
+    if (items.length) el(
+      root,
+      "p",
+      "vvc-attachment-warning",
+      quantity(notes.length, "Markdown note") + " \xB7 " + quantity(items.length - notes.length, "attachment") + " \xB7 Estimated space freed: " + total(items)
+    );
     if (restored.length) {
       const undoable = restored.filter((r) => r.notesOnly && r.state === "moved").length;
-      el(root, "p", "vvc-modal-copy", `Clear ${restored.length} records without files. Restored files will be kept.`);
+      el(root, "p", "vvc-modal-copy", `Clear ${quantity(restored.length, "record")} without files. Restored files will be kept.`);
       if (undoable) el(root, "p", "vvc-attachment-warning", `${undoable} image reference edits will no longer be restorable.`);
     }
     if (items.some((item) => !item.record)) el(root, "p", "vvc-modal-copy", "These files have no plugin recovery record. Other plugin batches and notes are excluded.");
-    else el(root, "p", "vvc-modal-copy", "Only verified copies and their recovery records will be removed.");
-    pagedList(root, items, {
+    else if (items.length) el(root, "p", "vvc-modal-copy", "Only verified copies and their recovery records will be removed.");
+    if (!items.length) pagedList(root, restored, {
+      empty: "No records.",
+      render: (list, record) => {
+        el(list, "div", "vvc-attachment-row", record.path);
+      }
+    });
+    else pagedList(root, items, {
       empty: "No remaining attachments.",
       render: (list, item) => {
         const row = el(list, "div", "vvc-attachment-row");
@@ -9840,15 +11099,15 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     });
     const footer = el(root, "div", "vvc-modal-actions");
     action(footer, "Cancel", () => this.history());
-    action(footer, "Permanently delete", () => void this.purge(items, restored), "mod-warning");
+    action(footer, items.length ? "Permanently delete" : "Clear records", () => void this.purge(items, restored), "mod-warning");
   }
   async purge(items, restored) {
     if (this.running || this.closed) return;
     try {
       const result = await this.scanner.history.purge(items, restored, this.busy("Verifying trash"));
-      const message = `Deleted ${result.removed} of ${items.length} files \xB7 ${size(result.bytes)} \xB7 ${result.cleared} records cleared`;
+      const message = !items.length ? quantity(result.cleared, "record") + " cleared" : `Deleted ${result.removed} of ${items.length} files \xB7 ${size(result.bytes)} \xB7 ${result.cleared} records cleared`;
       if (this.closed) {
-        new import_obsidian3.Notice(message);
+        new import_obsidian7.Notice(message);
         return;
       }
       const root = this.header(message);
@@ -9861,7 +11120,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       action(root, "Back to Trash", () => this.history());
     } catch (e) {
       if (!this.closed) {
-        new import_obsidian3.Notice(problem(e));
+        new import_obsidian7.Notice(problem(e));
         this.history();
       }
     } finally {
@@ -9872,83 +11131,25 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     const root = this.section("Trash");
     try {
       const storage = el(root, "div", "vvc-trash-storage", "Checking trash usage\u2026");
-      void this.storage(storage, this.trashView);
-      const { keys, invalid } = this.scanner.history.index();
-      if (invalid) el(root, "p", "vvc-attachment-warning", `${quantity(invalid, "invalid record")} skipped.`);
-      const groups = /* @__PURE__ */ new Map();
-      for (const r of keys) {
-        const entries = groups.get(r.batch) || [];
-        entries.push(r);
-        groups.set(r.batch, entries);
-      }
-      const ordered = [...groups.values()].flat();
-      pagedList(root, ordered, {
-        empty: "No cleanup records yet.",
-        render: (list, key2, index, first) => {
-          if (first || ordered[index - 1].batch !== key2.batch) {
-            const entries = groups.get(key2.batch);
-            const bar = el(list, "div", "vvc-attachment-bar");
-            el(bar, "strong", "", new Date(entries[0].time).toLocaleString());
-            el(bar, "span", "", quantity(entries.length, "record"));
-            action(bar, "Delete batch\u2026", () => {
-              const result = this.scanner.history.load(entries);
-              if (result.invalid) {
-                new import_obsidian3.Notice("Batch changed. Reopen Trash.");
-                return;
-              }
-              const items = result.records.filter((r) => r.state === "moved" && !r.notesOnly).map((record) => ({
-                path: record.trash,
-                size: record.size,
-                stamp: record.stamp,
-                record
-              }));
-              const restored = result.records.filter((r) => r.state === "restored" || r.notesOnly && r.state === "moved");
-              if (!items.length && !restored.length) {
-                new import_obsidian3.Notice("No verified records.");
-                return;
-              }
-              this.reviewPurge(items, restored, "Selected batch");
-            });
-            if (entries.length > 1) action(bar, "Review batch", () => {
-              const result = this.scanner.history.load(entries);
-              if (result.invalid) {
-                new import_obsidian3.Notice("Batch changed or unreadable. Review individual records.");
-                return;
-              }
-              const moved = result.records.filter((r) => r.state === "moved");
-              if (moved.length) this.confirmUndo(moved);
-              else new import_obsidian3.Notice("No files to restore in this batch.");
-            });
-          }
-          const [entry] = this.scanner.history.load([key2]).records;
-          if (!entry) {
-            el(list, "div", "vvc-attachment-warning", "Invalid or changed record skipped.");
-            return;
-          }
-          const line = el(list, "div", "vvc-attachment-row");
-          const details = el(line, "div", "vvc-attachment-path");
-          el(details, "div", "", entry.path);
-          el(details, "small", "", entry.notesOnly ? "Image reference only" : `${size(entry.size)} \xB7 ${entry.git} at cleanup \xB7 ${entry.trash || "Check original path and .trash manually"}`);
-          if (entry.state === "moved") action(line, "Restore", () => this.confirmUndo([entry]));
-          else el(line, "span", "vvc-attachment-state", entry.state === "pending" ? "Unverified" : "Restored");
-        }
-      });
+      const loaded = this.trashPanel.render(root);
+      void this.storage(storage, this.trashView, loaded);
     } catch (e) {
       el(root, "p", "vvc-attachment-warning", problem(e));
     }
   }
-  confirmUndo(entries) {
-    const root = this.header("Restore from vault trash?");
-    el(root, "p", "vvc-modal-copy", "Restore to the original paths. Conflicts and changed trash copies will be skipped. The Git index is left unchanged.");
+  confirmUndo(entries, back = () => this.history()) {
+    this.trashView++;
+    const root = this.header("Restore " + quantity(entries.length, "item") + " from vault trash?");
+    el(root, "p", "vvc-modal-copy", entries[0]?.noteBatch ? "Restore notes and attachments together. An occupied path blocks the entire batch." : "Restore to the original paths. Conflicts and changed trash copies will be skipped. The Git index is left unchanged.");
     if (entries.some((e) => e.patches)) el(root, "p", "vvc-modal-copy", "Original image references will be restored together. Later note edits block restoration.");
     pagedList(root, entries, {
       empty: "No files to restore.",
       render: (list, entry) => {
-        el(list, "div", "vvc-attachment-row", entry.notesOnly ? "Image reference \xB7 " + entry.path : entry.trash + " \u2192 " + entry.path);
+        el(list, "div", "vvc-attachment-row", entry.notesOnly ? "Image reference \xB7 " + entry.path : entry.path);
       }
     });
     const footer = el(root, "div", "vvc-modal-actions");
-    action(footer, "Back", () => this.history());
+    action(footer, "Back", back);
     action(footer, "Restore to original paths", () => void this.undo(entries), "mod-cta");
   }
   async undo(entries) {
@@ -9957,7 +11158,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       const { restored, errors } = await this.scanner.history.undo(entries, this.busy("Checking trash copies"));
       const message = `Restored ${restored.length} of ${entries.length}`;
       if (this.closed) {
-        new import_obsidian3.Notice(message, 1e4);
+        new import_obsidian7.Notice(message, 1e4);
         return;
       }
       const root = this.header(message);
@@ -9968,7 +11169,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       action(footer, "Trash", () => this.history());
       action(footer, "Rescan", () => void this.scan());
     } catch (e) {
-      new import_obsidian3.Notice(problem(e));
+      new import_obsidian7.Notice(problem(e));
       if (!this.closed) this.history();
     } finally {
       this.running = false;
@@ -9980,13 +11181,21 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     try {
       const result = await this.scanner.clean(selection, progress);
       const summary = `Moved ${result.moved.length} of ${selection.length} to .trash \xB7 ${result.issues.length} skipped \xB7 ${result.folders.length} empty folders removed \xB7 ${result.folderIssues.length} folders skipped. ${result.error}`;
+      const moved = new Set(result.moved);
+      if (moved.size) {
+        for (const row of this.selected) if (moved.has(row.path)) this.selected.delete(row);
+        this.invalidate();
+        const view = this.trashView;
+        cleanupNotice(this.host, result.batchId, "Moved " + quantity(result.moved.length, "attachment") + " to trash.", () => {
+          if (!this.closed && view === this.trashView) void this.scan();
+        });
+      }
       if (this.closed) {
-        new import_obsidian3.Notice(summary, 1e4);
+        if (!result.moved.length || result.error) new import_obsidian7.Notice(summary, 1e4);
         return;
       }
       const root = this.header(result.error ? "Cleanup stopped" : "Cleanup complete");
       el(root, "p", "vvc-modal-copy", summary);
-      const moved = new Set(result.moved);
       const remaining = new Set(selection.filter((r) => !moved.has(r.path)).map((r) => r.path));
       const warnings = [...result.issues, ...result.folderIssues];
       pagedList(root, [...warnings, ...result.moved, ...result.folders.map((dir) => dir + "/")], {
@@ -10001,7 +11210,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       action(footer, "Rescan", () => void this.scan());
       action(footer, "Done", () => this.close(), "mod-cta");
     } catch (e) {
-      new import_obsidian3.Notice(problem(e));
+      new import_obsidian7.Notice(problem(e));
       if (!this.closed) this.preview();
     } finally {
       this.running = false;
@@ -10057,10 +11266,10 @@ var AttachmentBatch = class {
 };
 
 // main.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 
 // src/attachments/ImageMenu.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/attachments/ImageCleanup.ts
 function localImage(host, file, target) {
@@ -10129,6 +11338,7 @@ var ImageCleanup = class {
     const changes = move ? sources : [source2];
     const patches = changes.map((s) => patchFor(s.name, s.text, action2 === "one" ? [hit.span] : s.spans).patch);
     const history = this.scanner.history;
+    let batch = "";
     await this.host.batch.run([0], async (_, signal) => {
       this.host.checkReady();
       if (move && changes.some((s) => {
@@ -10136,6 +11346,7 @@ var ImageCleanup = class {
         return !note || s.spans.some((span) => localImage(this.host, note, span.target) !== row.file);
       })) throw new Error("Image target changed. Review again.");
       const record = move ? await history.prepare(history.start(), row) : await history.beginNotes(patches);
+      batch = record.batch;
       if (move) {
         record.patches = patches;
         await history.begin(record);
@@ -10160,6 +11371,7 @@ var ImageCleanup = class {
         await this.scanner.pruneImageFolders(record.path, signal);
       }
     });
+    return batch;
   }
 };
 
@@ -10175,7 +11387,7 @@ function imageContext(host, event) {
   if (!rendered && !editor) return [];
   const view = host.app.workspace.getLeavesOfType("markdown").find((l) => l.view.containerEl.contains(target))?.view;
   const file = view?.file;
-  if (!(file instanceof import_obsidian4.TFile) || !editablePath(host, file.path)) return [];
+  if (!(file instanceof import_obsidian8.TFile) || !editablePath(host, file.path)) return [];
   const text = view.getViewData();
   if (typeof text !== "string") return [];
   const cm = view.editor?.cm;
@@ -10208,7 +11420,7 @@ function imageContext(host, event) {
   }
   return matches;
 }
-var ImageCleanupModal = class extends import_obsidian4.Modal {
+var ImageCleanupModal = class extends import_obsidian8.Modal {
   constructor(host, hits) {
     super(host.app);
     this.host = host;
@@ -10243,7 +11455,7 @@ var ImageCleanupModal = class extends import_obsidian4.Modal {
       const plan = await this.service.review(hit, taskProgress(this.contentEl, this.host.batch));
       if (!this.closed) this.showPlan(plan);
     } catch (e) {
-      new import_obsidian4.Notice(problem(e), 9e3);
+      new import_obsidian8.Notice(problem(e), 9e3);
       this.close();
     } finally {
       this.working = false;
@@ -10319,10 +11531,10 @@ var ImageCleanupModal = class extends import_obsidian4.Modal {
     this.setTitle("Updating image references");
     this.contentEl.replaceChildren();
     try {
-      await this.service.run(plan, choice);
-      new import_obsidian4.Notice((choice === "all" ? "Image moved to trash." : "Image reference removed.") + " Restore from Attachment Management \u2192 Trash.");
+      const batch = await this.service.run(plan, choice);
+      cleanupNotice(this.host, batch, choice === "all" ? "Image moved to trash." : "Image reference removed.");
     } catch (e) {
-      new import_obsidian4.Notice(problem(e), 1e4);
+      new import_obsidian8.Notice(problem(e), 1e4);
     } finally {
       this.working = false;
       this.close();
@@ -10338,7 +11550,7 @@ function registerImageMenu(plugin, getHost) {
     menu.addItem((item) => item.setTitle("Clean up image\u2026").setIcon("image-minus").onClick(() => {
       const host = getHost();
       if (host.batch.active) {
-        new import_obsidian4.Notice("An attachment task is already running.");
+        new import_obsidian8.Notice("An attachment task is already running.");
         return;
       }
       new ImageCleanupModal(host, hits).open();
@@ -10363,7 +11575,7 @@ function registerImageMenu(plugin, getHost) {
     if (event.target.closest("img,.image-embed,.internal-embed.is-unresolved")) {
       event.preventDefault();
       event.stopPropagation();
-      const menu = new import_obsidian4.Menu();
+      const menu = new import_obsidian8.Menu();
       add(menu);
       const { file, span } = hits[0];
       const dest = localImage(host, file, span.target);
@@ -10379,18 +11591,110 @@ function registerImageMenu(plugin, getHost) {
     }
     window.setTimeout(() => {
       if (pending !== hits) return;
-      const menu = new import_obsidian4.Menu();
+      const menu = new import_obsidian8.Menu();
       add(menu);
       menu.showAtMouseEvent(event);
     }, 0);
   }, true);
 }
 
+// src/attachments/NoteMenu.ts
+var import_obsidian9 = require("obsidian");
+var title = "Delete notes and exclusive attachments";
+var DeleteNotesModal = class extends import_obsidian9.Modal {
+  constructor(host, files) {
+    super(host.app);
+    this.host = host;
+    this.files = files;
+    this.closed = false;
+    this.running = false;
+    this.scanner = new AttachmentScanner(host);
+  }
+  onOpen() {
+    this.modalEl.classList.add("vvc-attachments", "vvc-note-delete");
+    this.titleEl.textContent = title;
+    void this.run();
+  }
+  onClose() {
+    this.closed = true;
+    if (this.running) this.host.batch.cancel();
+  }
+  async run(plan) {
+    if (this.closed || this.running) return;
+    if (this.host.batch.active) {
+      new import_obsidian9.Notice("An attachment task is already running.");
+      this.close();
+      return;
+    }
+    this.running = true;
+    this.contentEl.replaceChildren();
+    const progress = taskProgress(this.contentEl, this.host.batch);
+    try {
+      if (plan) {
+        const folders = await this.scanner.deleteNotes(plan, progress);
+        cleanupNotice(this.host, folders.batch, `Moved ${quantity(plan.notes.length, "note")} and ${quantity(plan.exclusive.length, "attachment")} to Trash. ${folders.removed.length} empty folders removed, ${folders.skipped.length} skipped.`);
+        this.close();
+      } else {
+        const review = await this.scanner.reviewNotes(this.files, progress);
+        if (!this.closed) this.confirm(review);
+      }
+    } catch (error) {
+      if (!this.closed || !/cancelled/i.test(problem(error))) new import_obsidian9.Notice(problem(error), 1e4);
+      this.close();
+    } finally {
+      this.running = false;
+    }
+  }
+  confirm(plan) {
+    const root = this.contentEl;
+    root.replaceChildren();
+    const group = (label, rows) => {
+      if (!rows.length) return;
+      const details = el(root, "details");
+      el(details, "summary", "", label + " \xB7 " + size(rows.reduce((sum, r) => sum + r.size, 0)));
+      pagedList(details, rows, { empty: "", render: (list, row) => {
+        const line = el(list, "div", "vvc-attachment-row");
+        const name2 = el(line, "div", "vvc-attachment-path", row.path);
+        if (row.sources) el(name2, "div", "vvc-modal-copy", row.sources.length ? "Referenced or mentioned in " + row.sources.join(", ") : row.reason);
+        el(line, "span", "vvc-attachment-size", size(row.size));
+      } });
+    };
+    el(root, "h3", "", "Move to vault trash");
+    if (plan.notes.length === 1) el(root, "p", "", plan.notes[0].path + " \xB7 " + size(plan.notes[0].size));
+    else group(quantity(plan.notes.length, "note"), plan.notes);
+    group(quantity(plan.exclusive.length, "exclusive attachment"), plan.exclusive);
+    if (plan.kept.length) {
+      el(root, "h3", "", "Keep in vault");
+      group(quantity(plan.kept.length, "shared or protected attachment"), plan.kept);
+    }
+    if (plan.exclusive.length) el(root, "p", "vvc-modal-copy", "Newly empty attachment folders are removed automatically. Check for dynamic links before deleting.");
+    el(root, "p", "vvc-modal-copy", "Restore together from Attachment Management \u2192 Trash. Links in other notes will stay unchanged.");
+    const footer = el(root, "div", "vvc-modal-actions");
+    action(footer, "Cancel", () => this.close()).focus();
+    action(footer, plan.exclusive.length ? "Delete notes and attachments" : plan.notes.length === 1 ? "Delete note" : "Delete notes", () => void this.run(plan), "mod-warning");
+  }
+};
+function registerNoteMenu(plugin, getHost) {
+  const eligible = (file) => file instanceof import_obsidian9.TFile && deletableNote(getHost(), file.path);
+  const open = (files) => new DeleteNotesModal(getHost(), files).open();
+  const add = (menu, files) => {
+    if (files.length && files.every(eligible)) menu.addItem((item) => item.setTitle(title + "\u2026").setIcon("trash-2").onClick(() => open(files)));
+  };
+  plugin.registerEvent(plugin.app.workspace.on("file-menu", (menu, file) => add(menu, [file])));
+  plugin.registerEvent(plugin.app.workspace.on("files-menu", add));
+  plugin.addCommand({ id: "delete-notes-and-attachments", name: title, checkCallback: (checking) => {
+    const file = plugin.app.workspace.getActiveFile();
+    if (!file || !eligible(file)) return false;
+    if (!checking) open([file]);
+    return true;
+  } });
+}
+
 // main.ts
 var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
 var { execFile } = require("child_process");
-var fs8 = require("fs");
+var fs9 = require("fs");
 var path6 = require("path");
 var VIEW_TYPE = "vault-version-control-view";
 var DIFF_VIEW_TYPE = "vault-version-control-diff-view";
@@ -10515,24 +11819,24 @@ var DEFAULT_SETTINGS = {
   changesCollapsed: false
 };
 function installStagedGitMetadata(vaultRoot, isolatedGit, onFileCopied, journal) {
-  const root = fs8.lstatSync(vaultRoot);
+  const root = fs9.lstatSync(vaultRoot);
   if (!root.isDirectory() || root.isSymbolicLink()) throw new Error("Vault root is not a normal directory.");
-  if (fs8.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
+  if (fs9.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
     throw new Error("Refusing to overwrite existing Vault Git metadata.");
   }
-  const staged = fs8.lstatSync(isolatedGit);
+  const staged = fs9.lstatSync(isolatedGit);
   if (!staged.isDirectory() || staged.isSymbolicLink()) throw new Error("Staged Git metadata is not a normal directory.");
   const relative2 = path6.relative(vaultRoot, isolatedGit);
   if (!relative2.startsWith("..") && !path6.isAbsolute(relative2)) {
     throw new Error("Staged Git metadata must be isolated outside the Vault.");
   }
-  if (fs8.existsSync(path6.join(isolatedGit, "objects", "info", "alternates"))) {
+  if (fs9.existsSync(path6.join(isolatedGit, "objects", "info", "alternates"))) {
     throw new Error("Staged Git objects must be self-contained, without external alternates.");
   }
   const inspect = (directory) => {
-    for (const item of fs8.readdirSync(directory)) {
+    for (const item of fs9.readdirSync(directory)) {
       const absolute = path6.join(directory, item);
-      const stat2 = fs8.lstatSync(absolute);
+      const stat2 = fs9.lstatSync(absolute);
       if (stat2.isSymbolicLink() || !(stat2.isFile() || stat2.isDirectory())) {
         throw new Error("Staged Git metadata contains unsupported filesystem entries.");
       }
@@ -10545,34 +11849,34 @@ function installStagedGitMetadata(vaultRoot, isolatedGit, onFileCopied, journal)
   if (Buffer.byteLength(serialized, "utf8") > 8 * 1024 * 1024) {
     throw new Error("Remote import journal exceeds the safety limit; no Vault metadata was created.");
   }
-  const rootFd = fs8.openSync(rootMarker, "wx", 384);
+  const rootFd = fs9.openSync(rootMarker, "wx", 384);
   try {
-    fs8.writeSync(rootFd, serialized);
-    fs8.fsyncSync(rootFd);
+    fs9.writeSync(rootFd, serialized);
+    fs9.fsyncSync(rootFd);
   } finally {
-    fs8.closeSync(rootFd);
+    fs9.closeSync(rootFd);
   }
   const target = path6.join(vaultRoot, ".git");
-  fs8.mkdirSync(target);
+  fs9.mkdirSync(target);
   const marker = path6.join(target, "vvc-import-pending");
-  const fd = fs8.openSync(marker, "wx", 384);
+  const fd = fs9.openSync(marker, "wx", 384);
   try {
-    fs8.writeSync(fd, JSON.stringify({ version: 1, phase: "installing-metadata" }) + "\n");
-    fs8.fsyncSync(fd);
+    fs9.writeSync(fd, JSON.stringify({ version: 1, phase: "installing-metadata" }) + "\n");
+    fs9.fsyncSync(fd);
   } finally {
-    fs8.closeSync(fd);
+    fs9.closeSync(fd);
   }
   const copy = (source2, destination2) => {
-    for (const name2 of fs8.readdirSync(source2)) {
+    for (const name2 of fs9.readdirSync(source2)) {
       if (name2 === "vvc-import-pending") throw new Error("Staged metadata collides with import marker.");
       const from = path6.join(source2, name2);
       const to = path6.join(destination2, name2);
-      const stat2 = fs8.lstatSync(from);
+      const stat2 = fs9.lstatSync(from);
       if (stat2.isDirectory() && !stat2.isSymbolicLink()) {
-        fs8.mkdirSync(to);
+        fs9.mkdirSync(to);
         copy(from, to);
       } else if (stat2.isFile() && !stat2.isSymbolicLink()) {
-        fs8.copyFileSync(from, to, fs8.constants.COPYFILE_EXCL);
+        fs9.copyFileSync(from, to, fs9.constants.COPYFILE_EXCL);
         onFileCopied?.();
       } else throw new Error("Staged Git metadata changed during installation.");
     }
@@ -10609,9 +11913,9 @@ function assertNoUnsavedMarkdownViews(app, vaultRoot, filePaths) {
     const absolute = path6.join(vaultRoot, ...relative2.split("/"));
     let disk;
     try {
-      const info = fs8.lstatSync(absolute);
+      const info = fs9.lstatSync(absolute);
       if (!info.isFile() || info.isSymbolicLink()) throw new Error("not a normal file");
-      disk = fs8.readFileSync(absolute, "utf8");
+      disk = fs9.readFileSync(absolute, "utf8");
     } catch {
       throw new Error(`An open Markdown file could not be verified on disk: ${relative2}. Save it before continuing.`);
     }
@@ -10636,7 +11940,7 @@ function assertSupportedAttributeFile(name2, bytes) {
   }
 }
 function checkedVaultFilePath(vaultRoot, filePath) {
-  const root = fs8.lstatSync(vaultRoot);
+  const root = fs9.lstatSync(vaultRoot);
   if (!root.isDirectory() || root.isSymbolicLink()) throw new Error("Vault root is not a normal directory.");
   const parts = filePath.split("/");
   if (!filePath || path6.isAbsolute(filePath) || filePath.includes("\0") || process.platform === "win32" && (filePath.includes("\\") || /^[a-z]:/i.test(filePath)) || parts.some((part) => !part || part === "." || part === ".." || /^\.git$/i.test(part)) || filePath === ".vvc-remote-import-pending") throw new Error("Unsafe or protected Vault file path.");
@@ -10644,7 +11948,7 @@ function checkedVaultFilePath(vaultRoot, filePath) {
   for (const part of parts.slice(0, -1)) {
     current = path6.join(current, part);
     try {
-      const info = fs8.lstatSync(current);
+      const info = fs9.lstatSync(current);
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Vault path contains an unsafe directory.");
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
@@ -10655,18 +11959,18 @@ function checkedVaultFilePath(vaultRoot, filePath) {
 function snapshotRegularFile(absolute) {
   let stat2;
   try {
-    stat2 = fs8.lstatSync(absolute);
+    stat2 = fs9.lstatSync(absolute);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
     return { exists: false, sha256: null, dev: null, ino: null, mode: null };
   }
   if (!stat2.isFile() || stat2.isSymbolicLink()) throw new Error("Target is not a regular file.");
-  const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
+  const fd = fs9.openSync(absolute, fs9.constants.O_RDONLY | (fs9.constants.O_NOFOLLOW || 0));
   try {
-    const before = fs8.fstatSync(fd);
-    const bytes = fs8.readFileSync(fd);
-    const after = fs8.fstatSync(fd);
-    const current = fs8.lstatSync(absolute);
+    const before = fs9.fstatSync(fd);
+    const bytes = fs9.readFileSync(fd);
+    const after = fs9.fstatSync(fd);
+    const current = fs9.lstatSync(absolute);
     if (!before.isFile() || before.dev !== stat2.dev || before.ino !== stat2.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs || current.dev !== before.dev || current.ino !== before.ino) {
       throw new Error("File changed while its contents were being checked.");
     }
@@ -10678,7 +11982,7 @@ function snapshotRegularFile(absolute) {
       mode: before.mode & 511
     };
   } finally {
-    fs8.closeSync(fd);
+    fs9.closeSync(fd);
   }
 }
 function checkedRemoteSymlinkTarget(name2, blob, plan) {
@@ -10768,16 +12072,16 @@ function inspectRemoteImportTree(vaultRoot, treeOutput) {
     }
   }
   if (remoteFiles.size > 1e5) throw new Error("Repository exceeds safe remote import file-count limit.");
-  const root = fs8.lstatSync(vaultRoot);
+  const root = fs9.lstatSync(vaultRoot);
   if (!root.isDirectory() || root.isSymbolicLink()) throw new Error("Vault root must be a regular directory.");
-  if (fs8.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
+  if (fs9.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
     throw new Error("A Git metadata path already exists in this Vault. Remote initialization cannot overwrite it.");
   }
   const walk = (folder, prefix = "") => {
-    for (const item of fs8.readdirSync(folder, { withFileTypes: true })) {
+    for (const item of fs9.readdirSync(folder, { withFileTypes: true })) {
       const rel = prefix ? `${prefix}/${item.name}` : item.name;
       assertPath(rel);
-      const info = fs8.lstatSync(path6.join(folder, item.name));
+      const info = fs9.lstatSync(path6.join(folder, item.name));
       if (info.isSymbolicLink() || !(info.isDirectory() || info.isFile())) {
         throw new Error(`Vault contains an unsupported filesystem entry: ${rel}`);
       }
@@ -11150,33 +12454,33 @@ function isMarkdownPath(filePath) {
 function describeGitFailure(error, operation) {
   const technical = (error instanceof Error ? error.message : String(error || "Git command failed")).trim();
   const message = technical.toLowerCase();
-  let title = "";
+  let title2 = "";
   let guidance = "";
   let configureGit = false;
   if (operation === "restore" && error instanceof RestoreSafetyError) {
-    title = "Restore stopped";
+    title2 = "Restore stopped";
     guidance = "Review the current file before retrying." + (error.backupPath ? " Original backup: " + error.backupPath : "");
   } else if (operation === "restore" && /^(staged file changed|branch or head changed|file changed)/.test(message)) {
-    title = message.startsWith("staged") ? "Staged file changed" : message.startsWith("branch") ? "Branch or HEAD changed" : "Working file changed";
+    title2 = message.startsWith("staged") ? "Staged file changed" : message.startsWith("branch") ? "Branch or HEAD changed" : "Working file changed";
     guidance = "Restore stopped. Review your changes and reopen File History.";
   } else if (/interrupted remote initialization detected/.test(message)) {
-    title = "Remote initialization is incomplete";
+    title2 = "Remote initialization is incomplete";
     guidance = "Git operations are paused to protect existing Vault files. Review the interrupted initialization before retrying; never delete .git without checking its contents.";
   } else if (/git executable not found|git is unavailable|unable to find (?:a usable )?git|spawn git enoent/.test(message)) {
-    title = "Git executable unavailable";
+    title2 = "Git executable unavailable";
     guidance = "Check the Git executable in Vault Version Control settings, then try again.";
     configureGit = true;
   } else if (/permission denied|operation not permitted|eacces|eperm|unable to create .*\.lock|could not lock (?:config|index|ref)|权限不够|权限被拒绝|拒绝访问|操作不被允许/.test(message)) {
-    title = "Git cannot access the Vault";
+    title2 = "Git cannot access the Vault";
     guidance = "Check the Vault and .git folder permissions. If Git reports a lock, finish other Git operations before retrying; do not delete lock files automatically.";
   } else if (/not a git repository|does not have a commit checked out|must be run in a work tree|不是(?:一个)? ?git 仓库/.test(message)) {
-    title = "Git repository unavailable";
+    title2 = "Git repository unavailable";
     guidance = "Check that the Vault still contains a valid Git repository, then refresh Version Control.";
   } else if (/bad object|bad revision|unknown revision|unknown commit|invalid object name|not a valid object name|path .* (?:does not exist in|exists on disk, but not in)|path .* not in |reference is not a tree|ambiguous argument|错误的对象|无效的对象|无效的版本|未知的修订版/.test(message)) {
-    title = "Historical version unavailable";
+    title2 = "Historical version unavailable";
     guidance = "Refresh File History and choose an existing revision. The selected commit or file may have been removed or renamed.";
   } else if (/local changes .* would be overwritten|untracked working tree files would be overwritten|commit (?:the |your |current )?changes before|working tree (?:is )?not clean|please commit your changes or stash|本地修改将被|切换分支前提交|贮藏您的修改/.test(message)) {
-    title = "Uncommitted changes prevent this operation";
+    title2 = "Uncommitted changes prevent this operation";
     guidance = "Review and commit the Vault's changes before trying again. Your changes have not been discarded.";
   } else {
     const fallback = {
@@ -11189,9 +12493,9 @@ function describeGitFailure(error, operation) {
       stage: ["Unable to update staged changes", "Check the selected files and Vault permissions, then retry staging."],
       commit: ["Unable to create commit", "Check the staged changes, Git author identity and Vault permissions, then retry."]
     };
-    [title, guidance] = fallback[operation];
+    [title2, guidance] = fallback[operation];
   }
-  return { title, guidance, technical, configureGit };
+  return { title: title2, guidance, technical, configureGit };
 }
 function gitFailureNotice(error, operation) {
   const failure = describeGitFailure(error, operation);
@@ -11200,7 +12504,7 @@ function gitFailureNotice(error, operation) {
 function showRestoreFailure(error) {
   const message = gitFailureNotice(error, "restore");
   if (!(error instanceof RestoreSafetyError) || !error.backupPath) {
-    new import_obsidian5.Notice(message, 7e3);
+    new import_obsidian10.Notice(message, 7e3);
     return;
   }
   const content2 = document.createDocumentFragment();
@@ -11211,10 +12515,10 @@ function showRestoreFailure(error) {
     try {
       require("electron").shell.showItemInFolder(error.backupPath);
     } catch {
-      new import_obsidian5.Notice("Open the backup path shown in the restore notice.");
+      new import_obsidian10.Notice("Open the backup path shown in the restore notice.");
     }
   });
-  new import_obsidian5.Notice(content2, 0);
+  new import_obsidian10.Notice(content2, 0);
 }
 var RemoteGitAuthenticationError = class extends Error {
   constructor(method) {
@@ -11270,18 +12574,18 @@ var GitService = class {
       changedOrUnsafeFiles: []
     };
     try {
-      report.metadataPresent = fs8.lstatSync(gitDir).isDirectory();
+      report.metadataPresent = fs9.lstatSync(gitDir).isDirectory();
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
     let rootInfo;
     try {
-      rootInfo = fs8.lstatSync(rootMarker);
+      rootInfo = fs9.lstatSync(rootMarker);
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
     if (!rootInfo) {
-      if (report.metadataPresent && fs8.existsSync(path6.join(gitDir, "vvc-import-pending"))) report.state = "legacy";
+      if (report.metadataPresent && fs9.existsSync(path6.join(gitDir, "vvc-import-pending"))) report.state = "legacy";
       return report;
     }
     report.state = "legacy";
@@ -11290,22 +12594,22 @@ var GitService = class {
     }
     let journal;
     try {
-      const fd = fs8.openSync(rootMarker, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
+      const fd = fs9.openSync(rootMarker, fs9.constants.O_RDONLY | (fs9.constants.O_NOFOLLOW || 0));
       try {
-        const info = fs8.fstatSync(fd);
+        const info = fs9.fstatSync(fd);
         if (!info.isFile() || info.ino !== rootInfo.ino || info.size !== rootInfo.size) {
           throw new Error("Interrupted import journal was replaced during inspection.");
         }
         const data = Buffer.alloc(info.size);
         let offset = 0;
         while (offset < data.length) {
-          const count = fs8.readSync(fd, data, offset, data.length - offset, null);
+          const count = fs9.readSync(fd, data, offset, data.length - offset, null);
           if (!count) throw new Error("Interrupted import journal changed during inspection.");
           offset += count;
         }
         journal = JSON.parse(data.toString("utf8"));
       } finally {
-        fs8.closeSync(fd);
+        fs9.closeSync(fd);
       }
     } catch {
       throw new Error("Interrupted import journal is invalid or changed; manual review is required.");
@@ -11333,7 +12637,7 @@ var GitService = class {
         const part = segments[i];
         absolute = path6.join(absolute, part);
         try {
-          const info = fs8.lstatSync(absolute);
+          const info = fs9.lstatSync(absolute);
           if (info.isSymbolicLink() && !(i === segments.length - 1 && entry.mode === "120000")) unsafe = true;
         } catch (error) {
           if (error?.code === "ENOENT") missing = true;
@@ -11350,35 +12654,35 @@ var GitService = class {
         continue;
       }
       try {
-        const stat2 = fs8.lstatSync(absolute);
+        const stat2 = fs9.lstatSync(absolute);
         const actualMode = stat2.isSymbolicLink() ? "120000" : stat2.mode & 73 ? "100755" : "100644";
         if (!(stat2.isFile() || stat2.isSymbolicLink()) || actualMode !== entry.mode) {
           report.changedOrUnsafeFiles.push(filename);
           continue;
         }
         if (entry.mode === "120000") {
-          const data = fs8.readlinkSync(absolute, { encoding: "buffer" });
+          const data = fs9.readlinkSync(absolute, { encoding: "buffer" });
           const digest3 = crypto2.createHash(hashAlgorithm).update(`blob ${data.length}\0`).update(data).digest("hex");
           if (digest3 === entry.objectId) report.matchingFiles.push(filename);
           else report.changedOrUnsafeFiles.push(filename);
           continue;
         }
-        const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
+        const fd = fs9.openSync(absolute, fs9.constants.O_RDONLY | (fs9.constants.O_NOFOLLOW || 0));
         let digest2;
         try {
-          const info = fs8.fstatSync(fd);
+          const info = fs9.fstatSync(fd);
           if (!info.isFile() || info.size !== stat2.size || info.ino !== stat2.ino) throw new Error("File replaced during inspection.");
           const h = crypto2.createHash(hashAlgorithm);
           h.update(`blob ${info.size}\0`);
           const buffer = Buffer.allocUnsafe(64 * 1024);
           while (true) {
-            const count = fs8.readSync(fd, buffer, 0, buffer.length, null);
+            const count = fs9.readSync(fd, buffer, 0, buffer.length, null);
             if (!count) break;
             h.update(buffer.subarray(0, count));
           }
           digest2 = h.digest("hex");
         } finally {
-          fs8.closeSync(fd);
+          fs9.closeSync(fd);
         }
         if (digest2 === entry.objectId) report.matchingFiles.push(filename);
         else report.changedOrUnsafeFiles.push(filename);
@@ -11459,20 +12763,20 @@ var GitService = class {
       let location = vault;
       for (const segment of segments.slice(0, -1)) {
         location = path6.join(location, segment);
-        const parent = fs8.lstatSync(location);
+        const parent = fs9.lstatSync(location);
         if (!parent.isDirectory() || parent.isSymbolicLink()) throw new Error("Vault directory changed during verification.");
       }
       const absolute = path6.join(location, segments[segments.length - 1]);
-      const stat2 = fs8.lstatSync(absolute);
+      const stat2 = fs9.lstatSync(absolute);
       if (stat2.isSymbolicLink()) {
-        const data = fs8.readlinkSync(absolute, { encoding: "buffer" });
+        const data = fs9.readlinkSync(absolute, { encoding: "buffer" });
         const h = crypto2.createHash(algorithm).update(`blob ${data.length}\0`).update(data).digest("hex");
         return { mode: "120000", oid: h };
       }
       if (!stat2.isFile() || stat2.isSymbolicLink()) throw new Error("Vault file is missing or changed.");
-      const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
+      const fd = fs9.openSync(absolute, fs9.constants.O_RDONLY | (fs9.constants.O_NOFOLLOW || 0));
       try {
-        const current = fs8.fstatSync(fd);
+        const current = fs9.fstatSync(fd);
         if (!current.isFile() || current.ino !== stat2.ino || current.size !== stat2.size) {
           throw new Error("Vault file changed during verification.");
         }
@@ -11480,17 +12784,17 @@ var GitService = class {
         h.update(`blob ${current.size}\0`);
         const buffer = Buffer.allocUnsafe(128 * 1024);
         for (; ; ) {
-          const count = fs8.readSync(fd, buffer, 0, buffer.length, null);
+          const count = fs9.readSync(fd, buffer, 0, buffer.length, null);
           if (!count) break;
           h.update(buffer.subarray(0, count));
         }
-        const later = fs8.fstatSync(fd);
+        const later = fs9.fstatSync(fd);
         if (later.size !== current.size || later.mtimeMs !== current.mtimeMs) {
           throw new Error("Vault file changed during verification.");
         }
         return { mode: current.mode & 73 ? "100755" : "100644", oid: h.digest("hex") };
       } finally {
-        fs8.closeSync(fd);
+        fs9.closeSync(fd);
       }
     };
     for (const [filename, entry] of committed) {
@@ -11513,22 +12817,22 @@ var GitService = class {
     }
     const inner = path6.join(vault, ".git", "vvc-import-pending");
     try {
-      const marker = fs8.lstatSync(inner);
-      if (marker.isFile() && !marker.isSymbolicLink()) fs8.unlinkSync(inner);
+      const marker = fs9.lstatSync(inner);
+      if (marker.isFile() && !marker.isSymbolicLink()) fs9.unlinkSync(inner);
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
-    fs8.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
+    fs9.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
   }
   assertImportComplete() {
-    if (fs8.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending")) {
+    if (fs9.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending")) {
       throw new Error("Interrupted remote initialization detected. Git operations are paused to protect this Vault. Inspect the pending import and recover it before continuing; do not delete .git automatically.");
     }
     const gitDir = this.gitDirPath();
     try {
-      const info = fs8.lstatSync(gitDir);
+      const info = fs9.lstatSync(gitDir);
       if (!info.isDirectory() || info.isSymbolicLink()) return;
-      if (fs8.existsSync(path6.join(gitDir, "vvc-import-pending"))) {
+      if (fs9.existsSync(path6.join(gitDir, "vvc-import-pending"))) {
         throw new Error("Interrupted remote initialization detected. Git operations are paused to protect this Vault. Inspect the pending import and recover it before continuing; do not delete .git automatically.");
       }
     } catch (error) {
@@ -11538,7 +12842,7 @@ var GitService = class {
   }
   hasLocalRepository() {
     try {
-      return fs8.existsSync(this.gitDirPath()) || fs8.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending");
+      return fs9.existsSync(this.gitDirPath()) || fs9.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending");
     } catch {
       return false;
     }
@@ -11558,8 +12862,8 @@ var GitService = class {
     if (!localAppData) return [];
     const desktopRoot = path6.join(localAppData, "GitHubDesktop");
     try {
-      if (!fs8.existsSync(desktopRoot)) return [];
-      return fs8.readdirSync(desktopRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith("app-")).map((entry) => entry.name).sort((a, b) => b.localeCompare(a, void 0, { numeric: true, sensitivity: "base" })).map((name2) => path6.join(desktopRoot, name2, "resources", "app", "git", "cmd", "git.exe")).filter((candidate) => fs8.existsSync(candidate));
+      if (!fs9.existsSync(desktopRoot)) return [];
+      return fs9.readdirSync(desktopRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith("app-")).map((entry) => entry.name).sort((a, b) => b.localeCompare(a, void 0, { numeric: true, sensitivity: "base" })).map((name2) => path6.join(desktopRoot, name2, "resources", "app", "git", "cmd", "git.exe")).filter((candidate) => fs9.existsSync(candidate));
     } catch {
       return [];
     }
@@ -11877,7 +13181,7 @@ ${error.message || ""}`.toLowerCase();
     for (const directory of directories) {
       const candidate = path6.join(directory, name2);
       try {
-        if (fs8.statSync(candidate).isFile()) return candidate;
+        if (fs9.statSync(candidate).isFile()) return candidate;
       } catch {
       }
     }
@@ -12071,7 +13375,7 @@ ${error.message || ""}`.toLowerCase();
   async inspectStagedRemoteImport(stagingDirectory) {
     if (this.hasLocalRepository()) throw new Error("The Vault already has a Git repository.");
     const stagedGit = path6.join(stagingDirectory, ".git");
-    if (!fs8.lstatSync(stagedGit).isDirectory()) throw new Error("Staged Git repository must use a normal .git directory.");
+    if (!fs9.lstatSync(stagedGit).isDirectory()) throw new Error("Staged Git repository must use a normal .git directory.");
     const branch = (await this.run(["symbolic-ref", "--quiet", "--short", "HEAD"], [0], stagingDirectory)).stdout.trim();
     if (!branch || branch.startsWith("-")) throw new Error("Source repository has no usable default branch.");
     const head = (await this.run(["rev-parse", "--verify", "HEAD^{commit}"], [0], stagingDirectory)).stdout.trim();
@@ -12082,7 +13386,7 @@ ${error.message || ""}`.toLowerCase();
     for (const ignoreName of trackedIgnoreFiles) {
       if (plan.existingFiles.includes(ignoreName)) {
         const source2 = (await this.runBuffer(["show", `HEAD:${ignoreName}`], [0], stagingDirectory)).stdout;
-        const local = fs8.readFileSync(path6.join(this.vaultPath, ...ignoreName.split("/")));
+        const local = fs9.readFileSync(path6.join(this.vaultPath, ...ignoreName.split("/")));
         if (!local.equals(source2)) {
           throw new Error(`Local and source ${ignoreName} differ; cannot safely merge their Ignore rules.`);
         }
@@ -12095,12 +13399,12 @@ ${error.message || ""}`.toLowerCase();
       const blob = (await this.runBuffer(["show", `HEAD:${name2}`], [0], stagingDirectory)).stdout;
       assertSupportedAttributeFile(name2, blob);
       if (plan.existingFiles.includes(name2)) {
-        const local = fs8.readFileSync(path6.join(this.vaultPath, ...name2.split("/")));
+        const local = fs9.readFileSync(path6.join(this.vaultPath, ...name2.split("/")));
         if (!local.equals(blob)) throw new Error(`Local and source ${name2} differ; refusing ambiguous Git attributes.`);
       }
     }
     for (const name2 of plan.localOnlyFiles.filter((name3) => name3 === ".gitattributes" || name3.endsWith("/.gitattributes"))) {
-      assertSupportedAttributeFile(name2, fs8.readFileSync(checkedVaultFilePath(this.vaultPath, name2)));
+      assertSupportedAttributeFile(name2, fs9.readFileSync(checkedVaultFilePath(this.vaultPath, name2)));
     }
     await this.run(["read-tree", "HEAD"], [0], stagingDirectory);
     const attributePaths = [...plan.importFiles, ...plan.existingFiles, ...plan.localOnlyFiles];
@@ -12137,8 +13441,8 @@ ${error.message || ""}`.toLowerCase();
       if (!Buffer.from(sourceIgnore, "utf8").equals(raw)) throw new Error("Source .gitignore encoding is unsupported.");
     }
     const excludePath = path6.join(stage, ".git", "info", "exclude");
-    fs8.mkdirSync(path6.dirname(excludePath), { recursive: true });
-    fs8.writeFileSync(excludePath, defaultIgnores + "\n" + sourceIgnore);
+    fs9.mkdirSync(path6.dirname(excludePath), { recursive: true });
+    fs9.writeFileSync(excludePath, defaultIgnores + "\n" + sourceIgnore);
     await this.run(["read-tree", "HEAD"], [0], stage);
     const others = (await this.run(["--work-tree", vault, "ls-files", "--others", "--exclude-standard", "-z"], [0], stage)).stdout.split("\0").filter(Boolean);
     const localOnly = new Set(plan.localOnlyFiles);
@@ -12148,7 +13452,7 @@ ${error.message || ""}`.toLowerCase();
     const localSnapshot = [];
     const stageExistingFile = async (name2) => {
       const absolute = path6.join(vault, ...name2.split("/"));
-      const info = fs8.lstatSync(absolute);
+      const info = fs9.lstatSync(absolute);
       if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Vault file changed during import: ${name2}`);
       const hash2 = (await this.run(["hash-object", "-w", "--no-filters", "--", absolute], [0], stage)).stdout.trim();
       if (!/^[0-9a-f]{40,64}$/.test(hash2)) throw new Error("Failed to hash Vault content.");
@@ -12166,11 +13470,11 @@ ${error.message || ""}`.toLowerCase();
       generatedGitignore = defaultIgnores;
       const temp = path6.join(stage, "vvc-default-ignore.tmp");
       try {
-        fs8.writeFileSync(temp, generatedGitignore, { flag: "wx" });
+        fs9.writeFileSync(temp, generatedGitignore, { flag: "wx" });
         const hash2 = (await this.run(["hash-object", "-w", "--no-filters", "--", temp], [0], stage)).stdout.trim();
         await this.run(["update-index", "--add", "--cacheinfo", `100644,${hash2},.gitignore`], [0], stage);
       } finally {
-        if (fs8.existsSync(temp)) fs8.rmSync(temp, { force: true });
+        if (fs9.existsSync(temp)) fs9.rmSync(temp, { force: true });
       }
     }
     const tree = (await this.run(["write-tree"], [0], stage)).stdout.trim();
@@ -12270,48 +13574,48 @@ ${error.message || ""}`.toLowerCase();
       let current = vault;
       for (const part of parts.slice(0, -1)) {
         current = path6.join(current, part);
-        if (fs8.existsSync(current)) {
-          const info = fs8.lstatSync(current);
+        if (fs9.existsSync(current)) {
+          const info = fs9.lstatSync(current);
           if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Vault path changed during import.");
         } else if (exists) throw new Error("Existing Vault file directory disappeared.");
       }
       const absolute = path6.join(current, parts[parts.length - 1]);
       if (exists) {
-        const info = fs8.lstatSync(absolute);
+        const info = fs9.lstatSync(absolute);
         if (mode === "120000" ? !info.isSymbolicLink() : !info.isFile() || info.isSymbolicLink()) {
           throw new Error("Vault file changed during import.");
         }
-      } else if (fs8.existsSync(absolute) || fs8.readdirSync(current).includes(parts[parts.length - 1])) {
+      } else if (fs9.existsSync(absolute) || fs9.readdirSync(current).includes(parts[parts.length - 1])) {
         throw new Error("A planned remote-only file now exists. Import will not overwrite it.");
       }
       return absolute;
     };
     const blobHash = (absolute, mode) => {
-      const info = fs8.lstatSync(absolute);
+      const info = fs9.lstatSync(absolute);
       if (mode === "120000") {
         if (!info.isSymbolicLink()) throw new Error("Expected imported symbolic link is missing.");
-        const data = fs8.readlinkSync(absolute, { encoding: "buffer" });
+        const data = fs9.readlinkSync(absolute, { encoding: "buffer" });
         return crypto2.createHash(hashAlgorithm).update(`blob ${data.length}\0`).update(data).digest("hex");
       }
       if (!info.isFile() || info.isSymbolicLink()) throw new Error("Unsupported file appeared during import.");
       const hash2 = crypto2.createHash(hashAlgorithm);
       hash2.update(`blob ${info.size}\0`);
-      const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
+      const fd = fs9.openSync(absolute, fs9.constants.O_RDONLY | (fs9.constants.O_NOFOLLOW || 0));
       try {
         const chunk = Buffer.allocUnsafe(1024 * 128);
         for (; ; ) {
-          const count = fs8.readSync(fd, chunk, 0, chunk.length, null);
+          const count = fs9.readSync(fd, chunk, 0, chunk.length, null);
           if (count === 0) break;
           hash2.update(chunk.subarray(0, count));
         }
       } finally {
-        fs8.closeSync(fd);
+        fs9.closeSync(fd);
       }
       return hash2.digest("hex");
     };
     for (const entry of prepared.localSnapshot) {
       const file = safeFile(entry.path, true);
-      const mode = fs8.lstatSync(file).mode & 73 ? "100755" : "100644";
+      const mode = fs9.lstatSync(file).mode & 73 ? "100755" : "100644";
       if (mode !== entry.mode || blobHash(file) !== entry.objectId || indexEntries.get(entry.path)?.objectId !== entry.objectId) {
         throw new Error(`A local Vault file was modified after baseline preparation: ${entry.path}`);
       }
@@ -12339,14 +13643,14 @@ ${error.message || ""}`.toLowerCase();
       let current = vault;
       for (const segment of file.split("/").slice(0, -1)) {
         current = path6.join(current, segment);
-        if (fs8.existsSync(current)) {
-          const entry = fs8.lstatSync(current);
+        if (fs9.existsSync(current)) {
+          const entry = fs9.lstatSync(current);
           if (!entry.isDirectory() || entry.isSymbolicLink()) {
             throw new Error("Remote path no longer resolves to a regular directory.");
           }
         }
       }
-      if (fs8.existsSync(path6.join(vault, ...file.split("/")))) {
+      if (fs9.existsSync(path6.join(vault, ...file.split("/")))) {
         throw new Error("Remote-only file was created by another process.");
       }
     }
@@ -12362,8 +13666,8 @@ ${error.message || ""}`.toLowerCase();
       let current = vault;
       for (const part of filename.split("/").slice(0, -1)) {
         current = path6.join(current, part);
-        if (!fs8.existsSync(current)) fs8.mkdirSync(current);
-        const info = fs8.lstatSync(current);
+        if (!fs9.existsSync(current)) fs9.mkdirSync(current);
+        const info = fs9.lstatSync(current);
         if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("A remote target directory was replaced during import.");
       }
     };
@@ -12380,10 +13684,10 @@ ${error.message || ""}`.toLowerCase();
         child.once("close", (code) => resolve(code));
       });
       try {
-        const output = fs8.createWriteStream(target, { flags: "wx", mode: mode === "100755" ? 493 : 420 });
+        const output = fs9.createWriteStream(target, { flags: "wx", mode: mode === "100755" ? 493 : 420 });
         const [, code] = await Promise.all([pipeline(child.stdout, output), exited]);
         if (code !== 0) throw new Error("Git could not extract an imported file blob.");
-        fs8.chmodSync(target, mode === "100755" ? 493 : 420);
+        fs9.chmodSync(target, mode === "100755" ? 493 : 420);
       } catch (error) {
         child.kill();
         throw error;
@@ -12393,31 +13697,31 @@ ${error.message || ""}`.toLowerCase();
     for (const file of writeOrder) {
       const index = indexEntries.get(file);
       if (file === ".gitignore" && prepared.generatedGitignore !== null) {
-        fs8.writeFileSync(path6.join(vault, file), prepared.generatedGitignore, { flag: "wx", mode: 420 });
+        fs9.writeFileSync(path6.join(vault, file), prepared.generatedGitignore, { flag: "wx", mode: 420 });
       } else if (index.mode === "120000") {
         const link = linkTargets.get(file);
         const expectedTarget = indexEntries.get(link.resolved);
         const targetFile = safeFile(link.resolved, true, expectedTarget.mode);
-        const targetMode = fs8.lstatSync(targetFile).mode & 73 ? "100755" : "100644";
+        const targetMode = fs9.lstatSync(targetFile).mode & 73 ? "100755" : "100644";
         if (targetMode !== expectedTarget.mode) {
           throw new Error(`Cannot install symbolic link ${JSON.stringify(file)}: target ${JSON.stringify(link.resolved)} changed during import.`);
         }
         ensureParent(file);
-        fs8.symlinkSync(link.target, path6.join(vault, ...file.split("/")));
+        fs9.symlinkSync(link.target, path6.join(vault, ...file.split("/")));
       } else {
         await copyBlob(file, index.objectId, index.mode);
       }
     }
     for (const [name2, entry] of indexEntries) {
       const absolute = safeFile(name2, true, entry.mode);
-      const info = fs8.lstatSync(absolute);
+      const info = fs9.lstatSync(absolute);
       const actualMode = info.isSymbolicLink() ? "120000" : info.mode & 73 ? "100755" : "100644";
       if (actualMode !== entry.mode || blobHash(absolute, entry.mode) !== entry.objectId) {
         throw new Error(`Installed Vault content does not match baseline Git index: ${name2}`);
       }
     }
-    fs8.unlinkSync(path6.join(vault, ".git", "vvc-import-pending"));
-    fs8.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
+    fs9.unlinkSync(path6.join(vault, ".git", "vvc-import-pending"));
+    fs9.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
   }
   summarizePreparedImport(prepared, sourceBranch) {
     const crypto2 = require("crypto");
@@ -12444,13 +13748,13 @@ ${error.message || ""}`.toLowerCase();
     if (this.hasLocalRepository()) throw new Error("A Git repository already exists in this Vault.");
     if (this.isNetworkBusy()) throw new Error("Another remote Git operation is in progress.");
     const os = require("os");
-    const folder = fs8.mkdtempSync(path6.join(os.tmpdir(), "vvc-remote-import-"));
+    const folder = fs9.mkdtempSync(path6.join(os.tmpdir(), "vvc-remote-import-"));
     const stage = path6.join(folder, "source");
     try {
       await this.runNetwork(["clone", "--no-checkout", "--", validated, stage]);
       return await action2(stage);
     } finally {
-      fs8.rmSync(folder, { recursive: true, force: true });
+      fs9.rmSync(folder, { recursive: true, force: true });
     }
   }
   /** Preview only; all Git objects and generated commits stay in disposable storage. */
@@ -12493,8 +13797,8 @@ ${error.message || ""}`.toLowerCase();
       throw new Error("Git initialization completed without creating a usable repository. Check Vault folder permissions and try again.");
     }
     const gitignorePath = path6.join(this.vaultPath, ".gitignore");
-    if (!fs8.existsSync(gitignorePath)) {
-      fs8.writeFileSync(gitignorePath, DEFAULT_GITIGNORE, "utf8");
+    if (!fs9.existsSync(gitignorePath)) {
+      fs9.writeFileSync(gitignorePath, DEFAULT_GITIGNORE, "utf8");
     }
     await this.applyConfiguredIdentity();
   }
@@ -12518,14 +13822,14 @@ ${error.message || ""}`.toLowerCase();
   async attachmentGitStates() {
     this.assertImportComplete();
     if (!this.hasLocalRepository()) return () => {
-      if (fs8.existsSync(this.gitDirPath())) throw new Error("Repository changed. Rescan attachments.");
+      if (fs9.existsSync(this.gitDirPath())) throw new Error("Repository changed. Rescan attachments.");
       return "No repository";
     };
     const indexPath = (await this.run(["rev-parse", "--git-path", "index"])).stdout.trimEnd();
     const indexFile = path6.resolve(this.vaultPath, indexPath);
     const indexStamp = () => {
       try {
-        const stat2 = fs8.lstatSync(indexFile);
+        const stat2 = fs9.lstatSync(indexFile);
         return [stat2.dev, stat2.ino, stat2.size, stat2.ctimeMs, stat2.mtimeMs].join(":");
       } catch (error) {
         if (error?.code === "ENOENT") return "unborn";
@@ -12682,11 +13986,11 @@ ${error.message || ""}`.toLowerCase();
       let directory = false;
       for (let i = 0; i < segments.length; i++) {
         current = path6.join(current, segments[i]);
-        const info = fs8.lstatSync(current);
+        const info = fs9.lstatSync(current);
         if (info.isSymbolicLink() || (i === segments.length - 1 ? !info.isFile() && !info.isDirectory() : !info.isDirectory())) {
           throw new Error(`Only regular files or directories inside the Vault can be ignored: ${filePath}`);
         }
-        if (info.isDirectory() && fs8.existsSync(path6.join(current, ".git"))) {
+        if (info.isDirectory() && fs9.existsSync(path6.join(current, ".git"))) {
           throw new Error(`This path belongs to a nested Git repository; manage its ignore rules inside that repository: ${filePath}`);
         }
         if (i === segments.length - 1) directory = info.isDirectory();
@@ -12768,10 +14072,10 @@ ${error.message || ""}`.toLowerCase();
     if (!this.sameIgnoreEntry(before, await this.ignoreStageEntry())) {
       throw new Error("Staged .gitignore changed during Ignore; retry.");
     }
-    const tmp = fs8.mkdtempSync(path6.join(require("os").tmpdir(), "vvc-ignore-"));
+    const tmp = fs9.mkdtempSync(path6.join(require("os").tmpdir(), "vvc-ignore-"));
     const file = path6.join(tmp, "rules");
     try {
-      fs8.writeFileSync(file, text, { flag: "wx", mode: 384 });
+      fs9.writeFileSync(file, text, { flag: "wx", mode: 384 });
       const hash2 = (await this.run(["hash-object", "-w", "--", file])).stdout.trim();
       if (!/^[0-9a-f]{40,64}$/.test(hash2)) throw new Error("Invalid hash for staged ignore rules.");
       if (!this.sameIgnoreEntry(before, await this.ignoreStageEntry())) {
@@ -12799,11 +14103,11 @@ ${error.message || ""}`.toLowerCase();
       return after;
     } finally {
       try {
-        fs8.unlinkSync(file);
+        fs9.unlinkSync(file);
       } catch {
       }
       try {
-        fs8.rmdirSync(tmp);
+        fs9.rmdirSync(tmp);
       } catch {
       }
     }
@@ -12823,12 +14127,12 @@ ${error.message || ""}`.toLowerCase();
   }
   ignoreRestoreWorktree(before, after) {
     const dest = path6.join(this.vaultPath, ".gitignore");
-    const stat2 = fs8.lstatSync(dest);
-    if (!stat2.isFile() || stat2.isSymbolicLink() || !fs8.readFileSync(dest).equals(after)) {
+    const stat2 = fs9.lstatSync(dest);
+    if (!stat2.isFile() || stat2.isSymbolicLink() || !fs9.readFileSync(dest).equals(after)) {
       throw new Error(".gitignore has been changed by another operation.");
     }
-    if (before === null) fs8.unlinkSync(dest);
-    else fs8.writeFileSync(dest, before);
+    if (before === null) fs9.unlinkSync(dest);
+    else fs9.writeFileSync(dest, before);
   }
   async ignoreRestoreTargets(files, snapshot) {
     const now = await this.ignoreIndexEntries(files);
@@ -12854,8 +14158,8 @@ ${error.message || ""}`.toLowerCase();
         throw new Error("Staged .gitignore changed since Ignore; Undo cannot overwrite it.");
       }
       const dest = path6.join(this.vaultPath, ".gitignore");
-      const stat2 = fs8.lstatSync(dest);
-      if (!stat2.isFile() || stat2.isSymbolicLink() || !fs8.readFileSync(dest).equals(undo.workAfter)) {
+      const stat2 = fs9.lstatSync(dest);
+      if (!stat2.isFile() || stat2.isSymbolicLink() || !fs9.readFileSync(dest).equals(undo.workAfter)) {
         throw new Error(".gitignore changed since Ignore; Undo cannot overwrite it.");
       }
       if ((await this.ignoreIndexEntries(undo.files)).size !== 0) {
@@ -12898,11 +14202,11 @@ ${error.message || ""}`.toLowerCase();
       const ignorePath = path6.join(this.vaultPath, ".gitignore");
       let before = null;
       try {
-        const info = fs8.lstatSync(ignorePath);
+        const info = fs9.lstatSync(ignorePath);
         if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024) {
           throw new Error("The Vault .gitignore is not a safe regular text file.");
         }
-        before = fs8.readFileSync(ignorePath);
+        before = fs9.readFileSync(ignorePath);
         if (before.includes(0) || !Buffer.from(before.toString("utf8"), "utf8").equals(before)) {
           throw new Error("The Vault .gitignore must be valid UTF-8 without NUL bytes.");
         }
@@ -12932,12 +14236,12 @@ ${error.message || ""}`.toLowerCase();
       try {
         if (!workAfter.equals(before ?? Buffer.alloc(0))) {
           if (before === null) {
-            fs8.writeFileSync(ignorePath, workAfter, { flag: "wx" });
+            fs9.writeFileSync(ignorePath, workAfter, { flag: "wx" });
           } else {
-            if (!fs8.readFileSync(ignorePath).equals(before)) {
+            if (!fs9.readFileSync(ignorePath).equals(before)) {
               throw new Error(".gitignore changed while Ignore was being prepared. Retry.");
             }
-            fs8.appendFileSync(ignorePath, workAfter.subarray(before.length));
+            fs9.appendFileSync(ignorePath, workAfter.subarray(before.length));
           }
           workChanged = true;
         }
@@ -13037,24 +14341,24 @@ ${error.message || ""}`.toLowerCase();
     if (restore) {
       const index = path6.resolve(this.vaultPath, (await this.run(["rev-parse", "--git-path", "index"])).stdout.trimEnd());
       const lock = index + ".lock";
-      const fd = fs8.openSync(lock, "wx", 384);
+      const fd = fs9.openSync(lock, "wx", 384);
       let committed = false;
       try {
-        fs8.closeSync(fd);
+        fs9.closeSync(fd);
         await this.verifyRestoreGit(filePath, restore.git);
-        const stat2 = fs8.lstatSync(index);
+        const stat2 = fs9.lstatSync(index);
         if (!stat2.isFile()) throw new Error("Unsupported Git index.");
-        await fs8.promises.copyFile(index, lock);
+        await fs9.promises.copyFile(index, lock);
         const literal2 = `:(literal)${filePath}`;
         const args = restore.git.head ? ["reset", "-q", restore.git.head, "--", literal2] : ["rm", "--cached", "-q", "--ignore-unmatch", "--", literal2];
         await this.run(args, [0], void 0, lock);
         await this.verifyRestoreGit(filePath, restore.git);
         assertNoUnsavedMarkdownViews(this.plugin.app, this.vaultPath, /* @__PURE__ */ new Set([filePath]));
         verifyTarget(checkedVaultFilePath(this.vaultPath, filePath), restore.file);
-        fs8.renameSync(lock, index);
+        fs9.renameSync(lock, index);
         committed = true;
       } finally {
-        if (!committed) fs8.unlinkSync(lock);
+        if (!committed) fs9.unlinkSync(lock);
       }
       return;
     }
@@ -13149,7 +14453,7 @@ ${error.message || ""}`.toLowerCase();
       throw new Error("Malformed original commit metadata.");
     }
     const os = require("os");
-    const hooksDir = fs8.mkdtempSync(path6.join(os.tmpdir(), "vvc-reword-hooks-"));
+    const hooksDir = fs9.mkdtempSync(path6.join(os.tmpdir(), "vvc-reword-hooks-"));
     let updated;
     try {
       const executable = await this.effectiveExecutable();
@@ -13181,7 +14485,7 @@ ${error.message || ""}`.toLowerCase();
       if (currentRef !== old.ref) throw new Error("Current branch changed. Refresh before editing its message.");
       await this.run(["-c", `core.hooksPath=${hooksDir}`, "update-ref", "-m", "vvc: edit commit message", old.ref, updated, old.hash]);
     } finally {
-      fs8.rmSync(hooksDir, { recursive: true, force: true });
+      fs9.rmSync(hooksDir, { recursive: true, force: true });
     }
     return updated;
   }
@@ -13396,17 +14700,17 @@ ${error.message || ""}`.toLowerCase();
     const infoDir = path6.join(gitDir, "info");
     const excludePath = path6.join(infoDir, "exclude");
     const rule = "~vault-version-control-history-preview-*.md";
-    fs8.mkdirSync(infoDir, { recursive: true });
+    fs9.mkdirSync(infoDir, { recursive: true });
     let existing = "";
     try {
-      if (fs8.existsSync(excludePath)) existing = fs8.readFileSync(excludePath, "utf8");
+      if (fs9.existsSync(excludePath)) existing = fs9.readFileSync(excludePath, "utf8");
     } catch {
       existing = "";
     }
     const lines = existing.split(/\r?\n/).map((line) => line.trim());
     if (lines.includes(rule)) return;
     const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
-    fs8.appendFileSync(excludePath, `${prefix}# Vault Version Control temporary history previews
+    fs9.appendFileSync(excludePath, `${prefix}# Vault Version Control temporary history previews
 ${rule}
 `, "utf8");
   }
@@ -13486,10 +14790,10 @@ ${rule}
     const unchanged = async (snapshot) => JSON.stringify(await this.captureRestoreSnapshot(filePath)) === JSON.stringify(snapshot);
     if (!await unchanged(before)) throw new Error("File changed since confirmation. Review and retry.");
     assertNoUnsavedMarkdownViews(this.plugin.app, this.vaultPath, /* @__PURE__ */ new Set([filePath]));
-    fs8.mkdirSync(path6.dirname(absolute), { recursive: true });
+    fs9.mkdirSync(path6.dirname(absolute), { recursive: true });
     checkedVaultFilePath(this.vaultPath, filePath);
-    const metadataStat = fs8.lstatSync(metadata);
-    if (!metadataStat.isDirectory() || metadataStat.isSymbolicLink() || metadataStat.dev !== fs8.statSync(path6.dirname(absolute)).dev) {
+    const metadataStat = fs9.lstatSync(metadata);
+    if (!metadataStat.isDirectory() || metadataStat.isSymbolicLink() || metadataStat.dev !== fs9.statSync(path6.dirname(absolute)).dev) {
       throw new Error("Restore requires normal Git metadata on the same filesystem as the target.");
     }
     const nonce = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -13501,7 +14805,7 @@ ${rule}
     let backup = null;
     let ownsTemp = false;
     try {
-      const handle = await fs8.promises.open(tempPath, "wx", 384);
+      const handle = await fs9.promises.open(tempPath, "wx", 384);
       ownsTemp = true;
       let verified;
       try {
@@ -13516,8 +14820,8 @@ ${rule}
       await this.verifyRestoreGit(filePath, git);
       if (!await unchanged(before)) throw new Error("File changed before installation. Review and retry.");
       if (before.exists) {
-        fs8.writeFileSync(description, JSON.stringify({ path: filePath, sha256: before.sha256 }) + "\n", { flag: "wx", mode: 384 });
-        await fs8.promises.copyFile(absolute, backupPath, fs8.constants.COPYFILE_EXCL);
+        fs9.writeFileSync(description, JSON.stringify({ path: filePath, sha256: before.sha256 }) + "\n", { flag: "wx", mode: 384 });
+        await fs9.promises.copyFile(absolute, backupPath, fs9.constants.COPYFILE_EXCL);
         backedUp = true;
         backup = await restoreSnapshot(backupPath);
         if (backup.sha256 !== before.sha256 || !await unchanged(before)) {
@@ -13530,12 +14834,12 @@ ${rule}
       verifyRestoreTemp(tempPath, verified);
       if (backup) verifyTarget(backupPath, backup);
       verifyTarget(absolute, before);
-      if (before.exists) fs8.renameSync(tempPath, absolute);
-      else fs8.linkSync(tempPath, absolute);
+      if (before.exists) fs9.renameSync(tempPath, absolute);
+      else fs9.linkSync(tempPath, absolute);
       installed = published;
-      if (!before.exists) fs8.unlinkSync(tempPath);
+      if (!before.exists) fs9.unlinkSync(tempPath);
       ownsTemp = false;
-      installed.stamp = fileStamp(fs8.lstatSync(absolute));
+      installed.stamp = fileStamp(fs9.lstatSync(absolute));
       if (!await unchanged(installed)) throw new Error("File changed immediately after restore installation.");
       if (needsUnstage) {
         await this.verifyRestoreGit(filePath, git);
@@ -13560,28 +14864,28 @@ ${rule}
         );
         if (backedUp) {
           try {
-            fs8.renameSync(backupPath, absolute);
+            fs9.renameSync(backupPath, absolute);
           } catch (rollback) {
             throw new RestoreSafetyError(`Rollback failed. Original backup retained at: ${backupPath}. ${rollback.message || rollback}`, backupPath);
           }
           backedUp = false;
-          fs8.unlinkSync(description);
-        } else if (installed.exists) fs8.unlinkSync(absolute);
+          fs9.unlinkSync(description);
+        } else if (installed.exists) fs9.unlinkSync(absolute);
       }
       if (backedUp) throw new RestoreSafetyError(`${error.message || error} Original backup retained at: ${backupPath}`, backupPath);
       throw error;
     } finally {
       if (ownsTemp) {
         try {
-          fs8.unlinkSync(tempPath);
+          fs9.unlinkSync(tempPath);
         } catch {
         }
       }
     }
     if (backedUp) {
       try {
-        fs8.unlinkSync(backupPath);
-        fs8.unlinkSync(description);
+        fs9.unlinkSync(backupPath);
+        fs9.unlinkSync(description);
       } catch (error) {
         console.warn("Vault Version Control: retained restore backup", backupPath, error);
       }
@@ -13600,7 +14904,7 @@ ${rule}
       const absolutePath = checkedVaultFilePath(this.vaultPath, source2.filePath);
       let info;
       try {
-        info = fs8.lstatSync(absolutePath);
+        info = fs9.lstatSync(absolutePath);
       } catch (error) {
         if (error?.code === "ENOENT") throw new Error(`Current local file is no longer on disk: ${source2.filePath}`);
         throw error;
@@ -13608,7 +14912,7 @@ ${rule}
       if (!info.isFile() || info.isSymbolicLink()) {
         throw new Error("Current local comparison source must be a regular file.");
       }
-      return fs8.readFileSync(absolutePath);
+      return fs9.readFileSync(absolutePath);
     }
     if (source2.absentAtCommit) {
       throw new Error("Removed from Git is a history event, not a file version. Compare a committed version with the current local file instead.");
@@ -13620,7 +14924,7 @@ ${rule}
       let size2;
       if (source2.kind === "working-tree") {
         const file = path6.join(this.vaultPath, ...source2.filePath.split("/"));
-        const stat2 = fs8.statSync(file);
+        const stat2 = fs9.statSync(file);
         if (!stat2.isFile()) return false;
         size2 = stat2.size;
       } else if (source2.absentAtCommit) {
@@ -13690,15 +14994,15 @@ ${rule}
     const gitDirResult = await this.run(["rev-parse", "--git-dir"]);
     const gitDirText = gitDirResult.stdout.trim();
     const tempBase = path6.isAbsolute(gitDirText) ? gitDirText : path6.resolve(this.vaultPath, gitDirText || ".git");
-    if (!fs8.existsSync(tempBase) || !fs8.statSync(tempBase).isDirectory()) {
+    if (!fs9.existsSync(tempBase) || !fs9.statSync(tempBase).isDirectory()) {
       throw new Error("Unable to resolve the Git metadata directory for comparison.");
     }
     const nonce = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const leftTemp = path6.join(tempBase, `vvc-diff-${nonce}-a.tmp`);
     const rightTemp = path6.join(tempBase, `vvc-diff-${nonce}-b.tmp`);
     try {
-      fs8.writeFileSync(leftTemp, leftContent);
-      fs8.writeFileSync(rightTemp, rightContent);
+      fs9.writeFileSync(leftTemp, leftContent);
+      fs9.writeFileSync(rightTemp, rightContent);
       onProgress?.({
         step: 3,
         totalSteps: 4,
@@ -13723,15 +15027,15 @@ ${rule}
       });
       return result.stdout;
     } finally {
-      if (fs8.existsSync(leftTemp)) fs8.rmSync(leftTemp, { force: true });
-      if (fs8.existsSync(rightTemp)) fs8.rmSync(rightTemp, { force: true });
+      if (fs9.existsSync(leftTemp)) fs9.rmSync(leftTemp, { force: true });
+      if (fs9.existsSync(rightTemp)) fs9.rmSync(rightTemp, { force: true });
     }
   }
   async diffFiles(fileA, fileB) {
     return await this.diffSources(workingTreeDiffSource(fileA), workingTreeDiffSource(fileB));
   }
 };
-var InitializeFromRemoteModal = class extends import_obsidian5.Modal {
+var InitializeFromRemoteModal = class extends import_obsidian10.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13843,9 +15147,9 @@ var InitializeFromRemoteModal = class extends import_obsidian5.Modal {
     );
     const paths = htmlEl(content2, "details", "vvc-error-details");
     htmlEl(paths, "summary", "vvc-error-summary", "File details");
-    const appendFiles = (title, files) => {
+    const appendFiles = (title2, files) => {
       if (!files.length) return;
-      htmlEl(paths, "div", "vvc-field-label", `${title} (${files.length})`);
+      htmlEl(paths, "div", "vvc-field-label", `${title2} (${files.length})`);
       const list = htmlEl(paths, "div", "vvc-import-file-list");
       for (const file of files.slice(0, 50)) htmlEl(list, "div", "vvc-command-code", file);
       if (files.length > 50) htmlEl(list, "div", "vvc-modal-copy", `\u2026and ${files.length - 50} more`);
@@ -13871,14 +15175,14 @@ var InitializeFromRemoteModal = class extends import_obsidian5.Modal {
         });
         this.active = false;
         this.close();
-        new import_obsidian5.Notice("Remote Git history imported. The source repository is not connected for Push.");
+        new import_obsidian10.Notice("Remote Git history imported. The source repository is not connected for Push.");
         await this.plugin.refreshVersionControlNow();
       } catch (error) {
         this.active = false;
         const detail = error instanceof Error ? error.message : "Unable to initialize from remote.";
         if (this.plugin.git.hasLocalRepository()) {
           this.close();
-          new import_obsidian5.Notice("Import interrupted. Existing Vault files were kept. Review the recovery status in Version Control.", 9e3);
+          new import_obsidian10.Notice("Import interrupted. Existing Vault files were kept. Review the recovery status in Version Control.", 9e3);
           await this.plugin.refreshVersionControlNow();
         } else {
           this.showUrlEntry(`${detail} Preview the import again before retrying.`);
@@ -13891,7 +15195,7 @@ var InitializeFromRemoteModal = class extends import_obsidian5.Modal {
     });
   }
 };
-var RemoteRepositoryModal = class extends import_obsidian5.Modal {
+var RemoteRepositoryModal = class extends import_obsidian10.Modal {
   constructor(plugin, current) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13940,7 +15244,7 @@ var RemoteRepositoryModal = class extends import_obsidian5.Modal {
           await this.plugin.refreshVersionControlNow();
         } catch (error2) {
           disconnect.disabled = false;
-          new import_obsidian5.Notice(error2 instanceof Error ? error2.message : "Could not disconnect remote.", 7e3);
+          new import_obsidian10.Notice(error2 instanceof Error ? error2.message : "Could not disconnect remote.", 7e3);
         }
       });
       return;
@@ -14041,7 +15345,7 @@ var RemoteRepositoryModal = class extends import_obsidian5.Modal {
         );
         if (result.connected) {
           this.close();
-          new import_obsidian5.Notice("GitHub repository created and connected. No files were pushed.");
+          new import_obsidian10.Notice("GitHub repository created and connected. No files were pushed.");
           await this.plugin.refreshVersionControlNow();
           return;
         }
@@ -14071,7 +15375,7 @@ var RemoteRepositoryModal = class extends import_obsidian5.Modal {
     window.setTimeout(() => name2.focus(), 0);
   }
 };
-var GitHubCliHelpModal = class extends import_obsidian5.Modal {
+var GitHubCliHelpModal = class extends import_obsidian10.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14090,7 +15394,7 @@ var GitHubCliHelpModal = class extends import_obsidian5.Modal {
           if (copy.textContent === "Copied") copy.textContent = "Copy";
         }, 1800);
       } catch (failure) {
-        new import_obsidian5.Notice(failure instanceof Error ? failure.message : "Unable to copy command.", 6e3);
+        new import_obsidian10.Notice(failure instanceof Error ? failure.message : "Unable to copy command.", 6e3);
       } finally {
         copy.disabled = false;
       }
@@ -14113,7 +15417,7 @@ var GitHubCliHelpModal = class extends import_obsidian5.Modal {
     buttonEl(actions, "Close", "vvc-button").addEventListener("click", () => this.close());
   }
 };
-var GitAuthenticationHelpModal = class extends import_obsidian5.Modal {
+var GitAuthenticationHelpModal = class extends import_obsidian10.Modal {
   constructor(plugin, method) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14167,7 +15471,7 @@ function showGitAuthenticationFailure(parent, plugin, failure) {
   });
   return true;
 }
-var ConfirmExcludeFilesModal = class extends import_obsidian5.Modal {
+var ConfirmExcludeFilesModal = class extends import_obsidian10.Modal {
   constructor(plugin, files, batch, onDone) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14223,7 +15527,7 @@ var ConfirmExcludeFilesModal = class extends import_obsidian5.Modal {
     });
   }
 };
-var IgnoreFilesModal = class extends import_obsidian5.Modal {
+var IgnoreFilesModal = class extends import_obsidian10.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14240,7 +15544,7 @@ var IgnoreFilesModal = class extends import_obsidian5.Modal {
     search.placeholder = "Search Vault files or folders\u2026";
     search.setAttribute("aria-label", "Search Vault files or folders");
     const files = this.plugin.app.vault.getFiles().map((file) => ({ path: file.path, directory: false })).filter((entry) => entry.path !== ".gitignore" && !this.plugin.isHistoryPreviewFilePath(entry.path));
-    const folders = (this.plugin.app.vault.getAllLoadedFiles?.() || []).filter((entry) => entry instanceof import_obsidian5.TFolder && entry.path && entry.path !== "/").map((entry) => ({ path: entry.path, directory: true }));
+    const folders = (this.plugin.app.vault.getAllLoadedFiles?.() || []).filter((entry) => entry instanceof import_obsidian10.TFolder && entry.path && entry.path !== "/").map((entry) => ({ path: entry.path, directory: true }));
     const allPaths = [...files, ...folders].sort((a, b) => a.path.localeCompare(b.path));
     const count = htmlEl(content2, "div", "vvc-ignore-count");
     const list = htmlEl(content2, "div", "vvc-ignore-file-list");
@@ -14294,7 +15598,7 @@ var IgnoreFilesModal = class extends import_obsidian5.Modal {
     window.setTimeout(() => search.focus(), 0);
   }
 };
-var FirstPushModal = class extends import_obsidian5.Modal {
+var FirstPushModal = class extends import_obsidian10.Modal {
   constructor(plugin, branch, displayUrl, onConfirm) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14331,7 +15635,7 @@ var FirstPushModal = class extends import_obsidian5.Modal {
     });
   }
 };
-var InitialCommitIdentityModal = class extends import_obsidian5.Modal {
+var InitialCommitIdentityModal = class extends import_obsidian10.Modal {
   constructor(plugin, initialName, initialEmail, onConfirm) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14389,7 +15693,7 @@ var InitialCommitIdentityModal = class extends import_obsidian5.Modal {
     window.setTimeout(() => (this.initialName ? emailInput : nameInput).focus(), 0);
   }
 };
-var ConfirmRestoreModal = class extends import_obsidian5.Modal {
+var ConfirmRestoreModal = class extends import_obsidian10.Modal {
   constructor(app, filePath, commit, onConfirm) {
     super(app);
     this.filePath = filePath;
@@ -14422,7 +15726,7 @@ var ConfirmRestoreModal = class extends import_obsidian5.Modal {
     });
   }
 };
-var ViewCommitMessageModal = class extends import_obsidian5.Modal {
+var ViewCommitMessageModal = class extends import_obsidian10.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14463,14 +15767,14 @@ var ViewCommitMessageModal = class extends import_obsidian5.Modal {
       if (fullMessage === null) return;
       try {
         await this.plugin.copyText(fullMessage);
-        new import_obsidian5.Notice("Commit message copied.");
+        new import_obsidian10.Notice("Commit message copied.");
       } catch (reason) {
         error.textContent = reason instanceof Error ? reason.message : String(reason);
       }
     });
   }
 };
-var EditCommitMessageModal = class extends import_obsidian5.Modal {
+var EditCommitMessageModal = class extends import_obsidian10.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14533,7 +15837,7 @@ var EditCommitMessageModal = class extends import_obsidian5.Modal {
       try {
         await this.plugin.git.rewordHeadCommit(this.commit.hash, input.value);
         this.close();
-        new import_obsidian5.Notice("Commit message updated. The commit hash has changed.");
+        new import_obsidian10.Notice("Commit message updated. The commit hash has changed.");
         await this.plugin.refreshVersionControlNow();
       } catch (reason) {
         error.textContent = reason instanceof Error ? reason.message : String(reason);
@@ -14542,7 +15846,7 @@ var EditCommitMessageModal = class extends import_obsidian5.Modal {
     });
   }
 };
-var StartFromVersionModal = class extends import_obsidian5.Modal {
+var StartFromVersionModal = class extends import_obsidian10.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -14585,7 +15889,7 @@ var StartFromVersionModal = class extends import_obsidian5.Modal {
           throw new Error("Working tree not clean: commit the current changes before starting from a historical version.");
         }
         await this.plugin.git.createBranchFromCommit(branchName, this.commit.hash || "");
-        new import_obsidian5.Notice(`Switched to new branch: ${branchName}`);
+        new import_obsidian10.Notice(`Switched to new branch: ${branchName}`);
         this.close();
         await this.plugin.refreshVersionControlNow();
       } catch (error) {
@@ -14703,7 +16007,7 @@ function parseUnifiedDiff(diffText) {
   flushChanges();
   return rows;
 }
-var DiffView = class extends import_obsidian5.ItemView {
+var DiffView = class extends import_obsidian10.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.state = { left: null, right: null, diffText: "", wrapLines: true };
@@ -15011,7 +16315,7 @@ var DiffView = class extends import_obsidian5.ItemView {
       action2.type = "button";
       action2.className = "clickable-icon view-action vvc-diff-wrap-native-action";
       action2.setAttribute("aria-label", "Toggle line wrapping");
-      (0, import_obsidian5.setIcon)(action2, "wrap-text");
+      (0, import_obsidian10.setIcon)(action2, "wrap-text");
       htmlEl(action2, "span", "vvc-diff-wrap-action-label", "Wrap");
       action2.addEventListener("click", () => this.toggleWrap());
       viewActions.prepend(action2);
@@ -15655,7 +16959,7 @@ var DiffView = class extends import_obsidian5.ItemView {
       const restored = htmlEl(body, "div", "vvc-diff-restored-state");
       const icon2 = htmlEl(restored, "div", "vvc-diff-restored-icon");
       icon2.setAttribute("aria-hidden", "true");
-      (0, import_obsidian5.setIcon)(icon2, "diff");
+      (0, import_obsidian10.setIcon)(icon2, "diff");
       htmlEl(restored, "h2", "vvc-diff-restored-title", "Comparison not loaded");
       htmlEl(restored, "p", "vvc-diff-restored-description", "Load the comparison to view differences.");
       const load = buttonEl(restored, "Load comparison", "mod-cta");
@@ -15671,13 +16975,13 @@ var DiffView = class extends import_obsidian5.ItemView {
     identical.setAttribute("role", "status");
     const icon = htmlEl(identical, "div", "vvc-diff-restored-icon");
     icon.setAttribute("aria-hidden", "true");
-    (0, import_obsidian5.setIcon)(icon, "check-circle");
+    (0, import_obsidian10.setIcon)(icon, "check-circle");
     htmlEl(identical, "h2", "vvc-diff-restored-title", "No differences");
     htmlEl(identical, "p", "vvc-diff-restored-description", "The selected files have identical content.");
     overview.classList.add("is-empty");
   }
 };
-var TextFileSuggestModal = class extends import_obsidian5.FuzzySuggestModal {
+var TextFileSuggestModal = class extends import_obsidian10.FuzzySuggestModal {
   constructor(plugin, excludedPath, resolveChoice) {
     super(plugin.app);
     this.selectedFile = null;
@@ -15711,7 +17015,7 @@ var TextFileSuggestModal = class extends import_obsidian5.FuzzySuggestModal {
     this.scheduleResolve();
   }
 };
-var HistoricalRemovalDiffModal = class extends import_obsidian5.Modal {
+var HistoricalRemovalDiffModal = class extends import_obsidian10.Modal {
   constructor(app, filePath, patch, finished) {
     super(app);
     this.filePath = filePath;
@@ -15867,7 +17171,7 @@ var FileHistoryPopover = class {
       const hint = this.compareSelections.length === 0 ? "Select two file contents: current local file or committed versions." : "Select another available file content (B).";
       htmlEl(this.historyEl, "div", "vvc-history-compare-hint", hint);
       const currentFile = this.plugin.app.vault.getAbstractFileByPath(this.currentPath);
-      if (currentFile instanceof import_obsidian5.TFile && isTextFile(currentFile) && this.localFileAvailable(this.currentPath)) {
+      if (currentFile instanceof import_obsidian10.TFile && isTextFile(currentFile) && this.localFileAvailable(this.currentPath)) {
         const latest = this.history[0];
         if (this.currentFileTracked === false && latest?.contentAvailable === false && !latest.renamedTo && latest.pathAtCommit === this.currentPath) {
           mergedRemoval = latest;
@@ -15923,7 +17227,7 @@ var FileHistoryPopover = class {
     const order = (candidate) => candidate.kind === "working-tree" ? Number.POSITIVE_INFINITY : candidate.timestamp;
     const [left, right] = order(first) <= order(second) ? [first, second] : [second, first];
     if ([left, right].some((item) => item.kind === "working-tree" && !this.localFileAvailable(item.filePath))) {
-      new import_obsidian5.Notice("Current local file is no longer on disk. Select another version.");
+      new import_obsidian10.Notice("Current local file is no longer on disk. Select another version.");
       this.compareSelections = [];
       this.renderHistory();
       return;
@@ -15933,7 +17237,7 @@ var FileHistoryPopover = class {
   }
   localFileAvailable(filePath) {
     try {
-      const stat2 = fs8.lstatSync(checkedVaultFilePath(this.plugin.git.vaultPath, filePath));
+      const stat2 = fs9.lstatSync(checkedVaultFilePath(this.plugin.git.vaultPath, filePath));
       return stat2.isFile() && !stat2.isSymbolicLink();
     } catch {
       return false;
@@ -16002,7 +17306,7 @@ var FileHistoryPopover = class {
       } catch (error) {
         this.patchOpen = false;
         change.disabled = false;
-        new import_obsidian5.Notice(error instanceof Error ? error.message : String(error));
+        new import_obsidian10.Notice(error instanceof Error ? error.message : String(error));
       }
     });
   }
@@ -16054,7 +17358,7 @@ var FileHistoryPopover = class {
           this.close();
         } catch (error) {
           view.disabled = false;
-          new import_obsidian5.Notice(error instanceof Error ? error.message : String(error));
+          new import_obsidian10.Notice(error instanceof Error ? error.message : String(error));
         }
       });
     }
@@ -16072,7 +17376,7 @@ var FileHistoryPopover = class {
     });
   }
 };
-var VersionControlView = class extends import_obsidian5.ItemView {
+var VersionControlView = class extends import_obsidian10.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.refreshSerial = 0;
@@ -16103,7 +17407,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
     await this.refresh();
   }
   showMoreActions(event) {
-    const menu = new import_obsidian5.Menu();
+    const menu = new import_obsidian10.Menu();
     menu.addItem((item) => {
       item.setTitle("Attachment Management\u2026").setIcon("paperclip").onClick(() => this.plugin.manageAttachments());
     });
@@ -16130,10 +17434,10 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         }, 250);
         try {
           await this.plugin.git.fetchRemote();
-          new import_obsidian5.Notice("Remote references updated. Files were not modified.");
+          new import_obsidian10.Notice("Remote references updated. Files were not modified.");
         } catch (error) {
           if (error instanceof RemoteGitAuthenticationError) this.remoteAuthenticationFailure = error;
-          else new import_obsidian5.Notice(error instanceof Error ? error.message : "Fetch failed.", 7e3);
+          else new import_obsidian10.Notice(error instanceof Error ? error.message : "Fetch failed.", 7e3);
         } finally {
           await this.refresh();
         }
@@ -16201,25 +17505,25 @@ var VersionControlView = class extends import_obsidian5.ItemView {
   renderGitEnvironmentError(environment) {
     this.bodyEl.replaceChildren();
     const panel = htmlEl(this.bodyEl, "div", "vvc-state-panel vvc-git-error-panel");
-    let title = "Git is unavailable";
+    let title2 = "Git is unavailable";
     let copy = "No usable Git executable was found. Vault Version Control can check again or you can choose a custom Git executable in settings.";
     let command = "";
     if (environment.kind === "xcode_license") {
-      title = "Git needs one-time macOS setup";
+      title2 = "Git needs one-time macOS setup";
       copy = "Apple Git is installed, but the Xcode license has not been accepted. Open Terminal and complete Apple's license prompt, then check again.";
       command = "sudo xcodebuild -license";
     } else if (environment.kind === "command_line_tools") {
-      title = "Git requires Apple Command Line Tools";
+      title2 = "Git requires Apple Command Line Tools";
       copy = "The Command Line Tools required by Apple Git are not installed or are not configured. Start the macOS installer, then check again when installation finishes.";
       command = "xcode-select --install";
     } else if (environment.kind === "permission") {
-      title = "Git is not accessible";
+      title2 = "Git is not accessible";
       copy = "Obsidian cannot run the selected Git executable. Check its execute permissions and the configured path, then try again.";
     } else if (environment.mode === "custom") {
-      title = "Custom Git is unavailable";
+      title2 = "Custom Git is unavailable";
       copy = "The configured Git executable could not be used. Check the path, switch back to Auto detect, or test the configuration again.";
     }
-    htmlEl(panel, "div", "vvc-state-title", title);
+    htmlEl(panel, "div", "vvc-state-title", title2);
     htmlEl(panel, "div", "vvc-state-copy", copy);
     if (command) htmlEl(panel, "code", "vvc-command-code", command);
     const actions = htmlEl(panel, "div", "vvc-state-actions");
@@ -16229,7 +17533,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
       const copyButton = buttonEl(actions, "Copy command", "vvc-button");
       copyButton.addEventListener("click", async () => {
         await this.plugin.copyText(command);
-        new import_obsidian5.Notice("Command copied.");
+        new import_obsidian10.Notice("Command copied.");
       });
     } else if (environment.kind === "command_line_tools") {
       const install = buttonEl(actions, "Start installation", "vvc-button");
@@ -16237,9 +17541,9 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         install.disabled = true;
         try {
           await this.plugin.startCommandLineToolsInstall();
-          new import_obsidian5.Notice("macOS Command Line Tools installer started.");
+          new import_obsidian10.Notice("macOS Command Line Tools installer started.");
         } catch (error) {
-          new import_obsidian5.Notice(error instanceof Error ? error.message : String(error), 7e3);
+          new import_obsidian10.Notice(error instanceof Error ? error.message : String(error), 7e3);
         } finally {
           install.disabled = false;
         }
@@ -16281,11 +17585,11 @@ var VersionControlView = class extends import_obsidian5.ItemView {
             recover.disabled = true;
             try {
               await this.plugin.git.finalizeVerifiedInterruptedImport();
-              new import_obsidian5.Notice("Interrupted initialization verified and completed.");
+              new import_obsidian10.Notice("Interrupted initialization verified and completed.");
               await this.refresh(true);
             } catch (error) {
               recover.disabled = false;
-              new import_obsidian5.Notice(error instanceof Error ? error.message : "Recovery could not complete.", 7e3);
+              new import_obsidian10.Notice(error instanceof Error ? error.message : "Recovery could not complete.", 7e3);
             }
           });
         } else {
@@ -16332,15 +17636,15 @@ var VersionControlView = class extends import_obsidian5.ItemView {
       try {
         const committed = await this.plugin.initializeRepository(setProgress);
         if (committed) {
-          new import_obsidian5.Notice("Git repository initialized and initial commit created.");
+          new import_obsidian10.Notice("Git repository initialized and initial commit created.");
         } else {
-          new import_obsidian5.Notice("Git repository initialized. Complete the Git author prompt to create the initial commit.");
+          new import_obsidian10.Notice("Git repository initialized. Complete the Git author prompt to create the initial commit.");
         }
         await this.refresh();
       } catch (error) {
         initButton.disabled = false;
         initButton.textContent = originalLabel;
-        new import_obsidian5.Notice(gitFailureNotice(error, "repository"), 7e3);
+        new import_obsidian10.Notice(gitFailureNotice(error, "repository"), 7e3);
         await this.refresh();
       }
     });
@@ -16361,7 +17665,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
     htmlEl(branchInfo, "span", "vvc-small-label vvc-branch-label", "Current branch");
     htmlEl(branchInfo, "span", "vvc-current-name", currentBranch || "(unborn branch)");
     const moreButton = buttonEl(branchToolbar, "", "vvc-icon-button vvc-current-more");
-    (0, import_obsidian5.setIcon)(moreButton, "more-vertical");
+    (0, import_obsidian10.setIcon)(moreButton, "more-vertical");
     moreButton.setAttribute("aria-label", "More actions");
     moreButton.addEventListener("click", (event) => this.showMoreActions(event));
     const remoteLine = htmlEl(branchCard, "div", "vvc-remote-status");
@@ -16380,7 +17684,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
           }, 250);
           try {
             await this.plugin.git.pushRemote(currentBranch);
-            new import_obsidian5.Notice("Current branch pushed to origin.");
+            new import_obsidian10.Notice("Current branch pushed to origin.");
             await this.refresh();
           } catch (error) {
             push.disabled = false;
@@ -16396,7 +17700,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
             if (error instanceof RemoteGitAuthenticationError) {
               this.remoteAuthenticationFailure = error;
               await this.refresh();
-            } else new import_obsidian5.Notice(error instanceof Error ? error.message : "Push failed.", 7e3);
+            } else new import_obsidian10.Notice(error instanceof Error ? error.message : "Push failed.", 7e3);
           }
         }
       });
@@ -16433,7 +17737,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         message = textarea.value.trim();
       }
       if (!message) {
-        new import_obsidian5.Notice("Enter a commit message first.");
+        new import_obsidian10.Notice("Enter a commit message first.");
         textarea.focus();
         return;
       }
@@ -16442,7 +17746,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         this.commitDraft = defaultCommitMessage();
         this.commitDraftIsAutomatic = true;
         textarea.value = this.commitDraft;
-        new import_obsidian5.Notice("Commit created.");
+        new import_obsidian10.Notice("Commit created.");
         await this.refresh();
       };
       commitButton.disabled = true;
@@ -16452,9 +17756,9 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         commitButton.disabled = false;
         const messageText = error instanceof Error ? error.message : String(error);
         if (/user\.email|user\.name|identity|who you are/i.test(messageText)) {
-          new import_obsidian5.Notice("Git author identity is not configured. Set it in Vault Version Control settings or Git config.", 7e3);
+          new import_obsidian10.Notice("Git author identity is not configured. Set it in Vault Version Control settings or Git config.", 7e3);
         } else {
-          new import_obsidian5.Notice(gitFailureNotice(error, "commit"), 7e3);
+          new import_obsidian10.Notice(gitFailureNotice(error, "commit"), 7e3);
         }
       }
     });
@@ -16470,18 +17774,18 @@ var VersionControlView = class extends import_obsidian5.ItemView {
     );
     this.renderVaultHistory(status, currentBranch, branches, graph);
   }
-  renderChangeSection(title, entries, stagedSection) {
+  renderChangeSection(title2, entries, stagedSection) {
     const settingKey = stagedSection ? "stagedChangesCollapsed" : "changesCollapsed";
     const section = htmlEl(this.bodyEl, "div", "vvc-change-section");
     const header = htmlEl(section, "div", "vvc-section-header");
     const toggle = buttonEl(header, "", "vvc-section-toggle");
     const chevron = htmlEl(toggle, "span", "vvc-section-chevron");
     const collapsed = this.plugin.settings[settingKey];
-    (0, import_obsidian5.setIcon)(chevron, collapsed ? "chevron-right" : "chevron-down");
-    htmlEl(toggle, "span", "vvc-panel-title", title);
+    (0, import_obsidian10.setIcon)(chevron, collapsed ? "chevron-right" : "chevron-down");
+    htmlEl(toggle, "span", "vvc-panel-title", title2);
     htmlEl(toggle, "span", "vvc-section-count", String(entries.length));
     toggle.setAttribute("aria-expanded", String(!collapsed));
-    toggle.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} ${title}`);
+    toggle.setAttribute("aria-label", `${collapsed ? "Expand" : "Collapse"} ${title2}`);
     const allButton = buttonEl(header, stagedSection ? "Unstage all" : "Stage all", "vvc-title-action");
     allButton.disabled = entries.length === 0;
     allButton.addEventListener("click", async () => {
@@ -16494,7 +17798,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
           await this.plugin.git.stageAll();
           if (nestedDirty.length) {
             const noun = nestedDirty.length === 1 ? "repository has" : "repositories have";
-            new import_obsidian5.Notice(
+            new import_obsidian10.Notice(
               `Stage all completed. ${nestedDirty.length} nested Git ${noun} uncommitted internal changes that the Vault repository cannot stage. Commit inside ${nestedDirty.length === 1 ? "that repository" : "those repositories"} first, then stage the updated repository reference here.`,
               9e3
             );
@@ -16503,7 +17807,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         await this.refresh();
       } catch (error) {
         allButton.disabled = false;
-        new import_obsidian5.Notice(gitFailureNotice(error, "stage"), 7e3);
+        new import_obsidian10.Notice(gitFailureNotice(error, "stage"), 7e3);
       }
     });
     const content2 = htmlEl(section, "div", "vvc-change-content");
@@ -16512,9 +17816,9 @@ var VersionControlView = class extends import_obsidian5.ItemView {
       const next = !this.plugin.settings[settingKey];
       this.plugin.settings[settingKey] = next;
       section.classList.toggle("is-collapsed", next);
-      (0, import_obsidian5.setIcon)(chevron, next ? "chevron-right" : "chevron-down");
+      (0, import_obsidian10.setIcon)(chevron, next ? "chevron-right" : "chevron-down");
       toggle.setAttribute("aria-expanded", String(!next));
-      toggle.setAttribute("aria-label", `${next ? "Expand" : "Collapse"} ${title}`);
+      toggle.setAttribute("aria-label", `${next ? "Expand" : "Collapse"} ${title2}`);
       await this.plugin.saveSettings();
     });
     const list = htmlEl(content2, "div", "vvc-file-list");
@@ -16530,10 +17834,10 @@ var VersionControlView = class extends import_obsidian5.ItemView {
     const code = stagedSection ? entry.indexCode : entry.indexCode === "?" ? "?" : entry.workTreeCode;
     const controls = htmlEl(row, "div", "vvc-file-controls");
     const toggle = buttonEl(controls, "", "vvc-icon-button vvc-stage-button");
-    (0, import_obsidian5.setIcon)(toggle, stagedSection ? "minus" : "plus");
+    (0, import_obsidian10.setIcon)(toggle, stagedSection ? "minus" : "plus");
     const stageLabel = stagedSection ? `Unstage ${entry.path}` : entry.isGitLink && entry.gitLinkDirty && !entry.gitLinkHeadChanged ? `Nested Git repository: commit its internal changes first` : `Stage ${entry.path}`;
     toggle.setAttribute("aria-label", stageLabel);
-    const stoppedTracking = stagedSection && code === "D" && fs8.existsSync(path6.join(this.plugin.git.vaultPath, entry.path));
+    const stoppedTracking = stagedSection && code === "D" && fs9.existsSync(path6.join(this.plugin.git.vaultPath, entry.path));
     const status = htmlEl(controls, "span", "vvc-file-status", stoppedTracking ? "I" : statusLetter(code));
     status.setAttribute("aria-label", stoppedTracking ? "Stopped tracking; local file kept" : code === "?" || code === "A" ? "Added" : code === "D" ? "Deleted" : code === "R" ? "Renamed" : code === "C" ? "Copied" : code === "U" ? "Unmerged" : "Modified");
     if (stoppedTracking) {
@@ -16572,18 +17876,18 @@ var VersionControlView = class extends import_obsidian5.ItemView {
     row.addEventListener("mouseleave", () => this.plugin.fileHistoryPopover.scheduleHide());
     name2.addEventListener("click", async () => {
       const file = this.plugin.app.vault.getAbstractFileByPath(entry.path);
-      if (file instanceof import_obsidian5.TFile) await this.plugin.app.workspace.getLeaf(false).openFile(file);
+      if (file instanceof import_obsidian10.TFile) await this.plugin.app.workspace.getLeaf(false).openFile(file);
     });
     row.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      const menu = new import_obsidian5.Menu();
+      const menu = new import_obsidian10.Menu();
       menu.addItem((item) => {
         item.setTitle("View File History").setIcon("history").onClick(() => {
           void this.plugin.fileHistoryPopover.showPinned(entry.path, { x: event.clientX, y: event.clientY });
         });
       });
       const currentFile = this.plugin.app.vault.getAbstractFileByPath(entry.path);
-      if (currentFile instanceof import_obsidian5.TFile && isTextFile(currentFile)) {
+      if (currentFile instanceof import_obsidian10.TFile && isTextFile(currentFile)) {
         menu.addItem((item) => {
           item.setTitle("Compare with\u2026").setIcon("diff").onClick(() => {
             void this.plugin.compareFileWith(currentFile);
@@ -16598,14 +17902,14 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         if (stagedSection) {
           await this.plugin.git.unstageFile(entry.path);
         } else if (entry.isGitLink && entry.gitLinkDirty && !entry.gitLinkHeadChanged) {
-          new import_obsidian5.Notice(
+          new import_obsidian10.Notice(
             `${entry.path} is a nested Git repository with uncommitted internal changes. The Vault repository cannot stage those files directly. Commit them inside the nested repository first; then its updated commit reference can be staged here.`,
             9e3
           );
         } else {
           await this.plugin.git.stageFile(entry.path);
           if (entry.isGitLink && entry.gitLinkDirty) {
-            new import_obsidian5.Notice(
+            new import_obsidian10.Notice(
               `Staged the current commit reference for ${entry.path}. Uncommitted changes inside that nested repository are not included.`,
               7e3
             );
@@ -16614,7 +17918,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
         await this.refresh();
       } catch (error) {
         toggle.disabled = false;
-        new import_obsidian5.Notice(gitFailureNotice(error, "stage"), 7e3);
+        new import_obsidian10.Notice(gitFailureNotice(error, "stage"), 7e3);
       }
     });
   }
@@ -16623,7 +17927,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
     const header = htmlEl(section, "div", "vvc-history-header vvc-history-toggle-header");
     const toggle = buttonEl(header, "", "vvc-history-toggle");
     const chevron = htmlEl(toggle, "span", "vvc-history-chevron");
-    (0, import_obsidian5.setIcon)(chevron, this.plugin.settings.vaultHistoryCollapsed ? "chevron-right" : "chevron-down");
+    (0, import_obsidian10.setIcon)(chevron, this.plugin.settings.vaultHistoryCollapsed ? "chevron-right" : "chevron-down");
     htmlEl(toggle, "span", "vvc-history-title", "Vault History");
     toggle.setAttribute("aria-expanded", String(!this.plugin.settings.vaultHistoryCollapsed));
     toggle.setAttribute("aria-label", this.plugin.settings.vaultHistoryCollapsed ? "Expand Vault History" : "Collapse Vault History");
@@ -16661,15 +17965,15 @@ var VersionControlView = class extends import_obsidian5.ItemView {
       try {
         if (!await this.plugin.git.isClean()) {
           switchButton.disabled = false;
-          new import_obsidian5.Notice(gitFailureNotice(new Error("Working tree not clean"), "branch"), 7e3);
+          new import_obsidian10.Notice(gitFailureNotice(new Error("Working tree not clean"), "branch"), 7e3);
           return;
         }
         await this.plugin.git.switchBranch(branch);
-        new import_obsidian5.Notice(`Switched to branch: ${branch}`);
+        new import_obsidian10.Notice(`Switched to branch: ${branch}`);
         await this.refresh();
       } catch (error) {
         switchButton.disabled = false;
-        new import_obsidian5.Notice(gitFailureNotice(error, "branch"), 7e3);
+        new import_obsidian10.Notice(gitFailureNotice(error, "branch"), 7e3);
       }
     });
     const graphEl = htmlEl(section, "div", "vvc-graph");
@@ -16700,7 +18004,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
       htmlEl(top, "div", "vvc-history-subject", entry.subject || "(no commit message)");
       const actions = htmlEl(top, "div", "vvc-graph-row-actions");
       const viewMessage = buttonEl(actions, "", "vvc-icon-button vvc-start-button vvc-view-commit-button");
-      (0, import_obsidian5.setIcon)(viewMessage, "message-square-text");
+      (0, import_obsidian10.setIcon)(viewMessage, "message-square-text");
       viewMessage.title = "View full message";
       viewMessage.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -16715,7 +18019,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
       const start = buttonEl(actions, "Start Here", "vvc-link-button vvc-start-button");
       start.addEventListener("click", async () => {
         if (!await this.plugin.git.isClean()) {
-          new import_obsidian5.Notice("Commit the current changes before starting from a historical version.", 6e3);
+          new import_obsidian10.Notice("Commit the current changes before starting from a historical version.", 6e3);
           return;
         }
         new StartFromVersionModal(this.plugin, entry).open();
@@ -16839,7 +18143,7 @@ var VersionControlView = class extends import_obsidian5.ItemView {
     if (!laneRow.entry.parents.trim()) node.classList.add("is-root");
   }
 };
-var VaultVersionControlSettingTab = class extends import_obsidian5.PluginSettingTab {
+var VaultVersionControlSettingTab = class extends import_obsidian10.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -16849,8 +18153,8 @@ var VaultVersionControlSettingTab = class extends import_obsidian5.PluginSetting
     container.replaceChildren();
     const heading2 = htmlEl(container, "h2", "vvc-settings-heading", "Vault Version Control");
     htmlEl(heading2, "span", "vvc-settings-version", `v${this.plugin.manifest.version}`);
-    new import_obsidian5.Setting(container).setName("Git executable").setDesc("Auto detect is recommended. Use Custom only when you need a specific Git installation.").addDropdown((dropdown) => {
-      dropdown.addOption("auto", "Auto detect (recommended)").addOption("custom", "Custom").setValue(this.plugin.settings.gitMode).onChange(async (value) => {
+    new import_obsidian10.Setting(container).setName("Git executable").setDesc("Auto detect is recommended. Use Custom only when you need a specific Git installation.").addDropdown((dropdown2) => {
+      dropdown2.addOption("auto", "Auto detect (recommended)").addOption("custom", "Custom").setValue(this.plugin.settings.gitMode).onChange(async (value) => {
         this.plugin.settings.gitMode = value;
         this.plugin.git.invalidateDetection();
         await this.plugin.saveSettings();
@@ -16859,7 +18163,7 @@ var VaultVersionControlSettingTab = class extends import_obsidian5.PluginSetting
       });
     });
     if (this.plugin.settings.gitMode === "custom") {
-      new import_obsidian5.Setting(container).setName("Custom Git executable").setDesc("Executable name or full path, for example /opt/homebrew/bin/git.").addText((text) => {
+      new import_obsidian10.Setting(container).setName("Custom Git executable").setDesc("Executable name or full path, for example /opt/homebrew/bin/git.").addText((text) => {
         text.setPlaceholder("/path/to/git").setValue(this.plugin.settings.gitExecutable).onChange(async (value) => {
           this.plugin.settings.gitExecutable = value.trim();
           this.plugin.git.invalidateDetection();
@@ -16872,9 +18176,9 @@ var VaultVersionControlSettingTab = class extends import_obsidian5.PluginSetting
             this.plugin.git.invalidateDetection();
             const environment = await this.plugin.git.detectGit(true);
             if (environment.available) {
-              new import_obsidian5.Notice(`Git is available: ${environment.resolvedPath || environment.executable}`);
+              new import_obsidian10.Notice(`Git is available: ${environment.resolvedPath || environment.executable}`);
             } else {
-              new import_obsidian5.Notice(environment.message || "Custom Git is unavailable.", 7e3);
+              new import_obsidian10.Notice(environment.message || "Custom Git is unavailable.", 7e3);
             }
             this.display();
             await this.plugin.refreshVersionControlNow();
@@ -16955,13 +18259,13 @@ var VaultVersionControlSettingTab = class extends import_obsidian5.PluginSetting
     );
     const overrideFields = htmlEl(identityOptions, "div", "vvc-identity-fields");
     overrideFields.hidden = this.plugin.settings.identityMode !== "vault";
-    new import_obsidian5.Setting(overrideFields).setName("Name").addText((text) => {
+    new import_obsidian10.Setting(overrideFields).setName("Name").addText((text) => {
       text.setPlaceholder("Your name").setValue(this.plugin.settings.authorName).onChange(async (value) => {
         this.plugin.settings.authorName = value;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian5.Setting(overrideFields).setName("Email").addText((text) => {
+    new import_obsidian10.Setting(overrideFields).setName("Email").addText((text) => {
       text.setPlaceholder("you@example.com").setValue(this.plugin.settings.authorEmail).onChange(async (value) => {
         this.plugin.settings.authorEmail = value;
         await this.plugin.saveSettings();
@@ -17028,19 +18332,19 @@ var VaultVersionControlSettingTab = class extends import_obsidian5.PluginSetting
         "vvc-settings-section-copy",
         "Vault Version Control is free to use. If you find it useful, you can support its continued development."
       );
-      new import_obsidian5.Setting(supportSection).setName(funding.label).setDesc("Optional support. Opens in your system's default browser.").addButton((button) => {
+      new import_obsidian10.Setting(supportSection).setName(funding.label).setDesc("Optional support. Opens in your system's default browser.").addButton((button) => {
         button.setButtonText("Open in browser").onClick(async () => {
           try {
             await this.plugin.openFundingPage(funding.url);
           } catch (error) {
-            new import_obsidian5.Notice(error instanceof Error ? error.message : "Unable to open funding page.", 7e3);
+            new import_obsidian10.Notice(error instanceof Error ? error.message : "Unable to open funding page.", 7e3);
           }
         });
       });
     }
   }
 };
-var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
+var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
   constructor() {
     super(...arguments);
     this.settings = DEFAULT_SETTINGS;
@@ -17064,6 +18368,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       app: this.app,
       root,
       batch: this.attachmentBatch,
+      openTrash: () => this.manageAttachments(void 0, "Trash"),
       checkedPath: (name2) => checkedVaultFilePath(root, name2),
       gitStates: () => this.git.attachmentGitStates(),
       ignoredPath: async (name2) => (await this.git.run(
@@ -17072,31 +18377,31 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       )).code === 0,
       revision: () => this.attachmentRevision,
       isPreview: (name2) => this.isHistoryPreviewFilePath(name2),
-      checkReady: () => {
-        if (this.unloaded || this.repositoryInitializationPromise || this.git.isNetworkBusy() || fs8.existsSync(path6.join(root, ".vvc-remote-import-pending")) || fs8.existsSync(path6.join(root, ".git", "vvc-import-pending"))) {
+      checkReady: (notePaths) => {
+        if (this.unloaded || this.repositoryInitializationPromise || this.git.isNetworkBusy() || fs9.existsSync(path6.join(root, ".vvc-remote-import-pending")) || fs9.existsSync(path6.join(root, ".git", "vvc-import-pending"))) {
           throw new Error("Wait for repository operations to finish before checking attachments.");
         }
-        assertNoUnsavedMarkdownViews(this.app, root);
+        assertNoUnsavedMarkdownViews(this.app, root, notePaths);
       }
     };
   }
   localizeAttachments(file) {
-    if (file instanceof import_obsidian5.TFile && (!isMarkdownPath(file.path) || this.isHistoryPreviewFilePath(file.path))) {
-      new import_obsidian5.Notice("Choose a saved Markdown note.");
+    if (file instanceof import_obsidian10.TFile && (!isMarkdownPath(file.path) || this.isHistoryPreviewFilePath(file.path))) {
+      new import_obsidian10.Notice("Choose a saved Markdown note.");
       return;
     }
     this.manageAttachments(file);
   }
   // An explicit null opens remote attachments for the entire vault.
-  manageAttachments(remoteSource) {
+  manageAttachments(remoteSource, start) {
     if (this.attachmentBatch.active) {
-      new import_obsidian5.Notice("An attachment task is already running.");
+      new import_obsidian10.Notice("An attachment task is already running.");
       return;
     }
     this.attachmentModal?.close();
     const modal = new AttachmentManagerModal(this.attachmentHost(), () => {
       if (this.attachmentModal === modal) this.attachmentModal = null;
-    }, remoteSource);
+    }, remoteSource, start);
     this.attachmentModal = modal;
     modal.open();
   }
@@ -17120,7 +18425,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       undo.title = "Undo this Ignore from Git action";
       undo.setAttribute("aria-label", "Undo last Ignore from Git action");
     }
-    const notice = new import_obsidian5.Notice(content2, 8500);
+    const notice = new import_obsidian10.Notice(content2, 8500);
     if (undo) {
       undo.addEventListener("click", async (event) => {
         event.stopPropagation();
@@ -17130,15 +18435,15 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
           await this.git.undoLastIgnore(result.undoId);
         } catch (error) {
           undo.disabled = false;
-          new import_obsidian5.Notice(error instanceof Error ? error.message : "Unable to undo Ignore safely.", 8e3);
+          new import_obsidian10.Notice(error instanceof Error ? error.message : "Unable to undo Ignore safely.", 8e3);
           return;
         }
         notice.hide();
-        new import_obsidian5.Notice("Ignore undone. Local files kept.");
+        new import_obsidian10.Notice("Ignore undone. Local files kept.");
         try {
           await this.refreshVersionControlNow();
         } catch {
-          new import_obsidian5.Notice("Ignore was undone, but the Git status view could not refresh.", 8e3);
+          new import_obsidian10.Notice("Ignore was undone, but the Git status view could not refresh.", 8e3);
         }
       });
     }
@@ -17154,7 +18459,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       this.showIgnoreResult(result);
       await this.refreshVersionControlNow();
     } catch (error) {
-      new import_obsidian5.Notice(error instanceof Error ? error.message : "Unable to ignore path.", 7e3);
+      new import_obsidian10.Notice(error instanceof Error ? error.message : "Unable to ignore path.", 7e3);
     }
   }
   async onload() {
@@ -17183,7 +18488,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     this.addCommand({
       id: "scan-orphaned-attachments",
       name: "Scan orphaned attachments",
-      callback: () => this.manageAttachments()
+      callback: () => this.manageAttachments(void 0, "Orphaned")
     });
     this.addCommand({
       id: "localize-remote-images",
@@ -17207,6 +18512,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
         await this.refreshVersionControlNow(true);
       }
     });
+    registerNoteMenu(this, () => this.attachmentHost());
     registerImageMenu(this, () => this.attachmentHost());
     this.registerDomEvent(document, "contextmenu", (event) => {
       this.lastContextMenuPoint = { x: event.clientX, y: event.clientY };
@@ -17235,8 +18541,8 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     }, true);
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        const isFolder = file instanceof import_obsidian5.TFolder;
-        if (!(file instanceof import_obsidian5.TFile) && !isFolder) return;
+        const isFolder = file instanceof import_obsidian10.TFolder;
+        if (!(file instanceof import_obsidian10.TFile) && !isFolder) return;
         if (isFolder) {
           menu.addItem((item) => item.setTitle("Localize remote attachments in folder\u2026").setIcon("download").onClick(() => this.localizeAttachments(file)));
           if (file.path && file.path !== "/" && this.git.hasLocalRepository()) {
@@ -17286,18 +18592,21 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     this.app.workspace.onLayoutReady(() => {
       const refresh = () => {
         this.attachmentRevision++;
+        this.attachmentModal?.invalidate();
         this.requestRefresh();
       };
       void this.removeStaleHistoryPreviewFiles();
       this.registerEvent(this.app.vault.on("create", refresh));
       this.registerEvent(this.app.vault.on("modify", refresh));
       this.registerEvent(this.app.vault.on("delete", (file) => {
-        if (file instanceof import_obsidian5.TFolder || /\.(md|markdown|canvas|excalidraw)$/i.test(file.path)) this.attachmentRevision++;
+        if (file instanceof import_obsidian10.TFolder || /\.(md|markdown|canvas|excalidraw)$/i.test(file.path)) this.attachmentRevision++;
+        this.attachmentModal?.invalidate();
         this.requestRefresh();
       }));
       this.registerEvent(this.app.vault.on("rename", refresh));
       this.registerEvent(this.app.workspace.on("editor-change", () => {
         this.attachmentRevision++;
+        this.attachmentModal?.invalidate();
         this.requestRefresh(EDITOR_STATUS_DEBOUNCE_MS);
       }));
       this.registerEvent(this.app.workspace.on("file-open", () => {
@@ -17466,7 +18775,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       async () => {
         await this.git.stageAll();
         await this.git.commit(initialCommitMessage());
-        new import_obsidian5.Notice("Initial commit created.");
+        new import_obsidian10.Notice("Initial commit created.");
         await this.refreshVersionControlNow();
       }
     ).open();
@@ -17502,7 +18811,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
   openPluginSettings() {
     const setting = this.app.setting;
     if (!setting) {
-      new import_obsidian5.Notice("Open Settings \u2192 Community plugins \u2192 Vault Version Control.");
+      new import_obsidian10.Notice("Open Settings \u2192 Community plugins \u2192 Vault Version Control.");
       return;
     }
     setting.open();
@@ -17556,7 +18865,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     }
     const leaf = this.app.workspace.getRightLeaf(false) || this.app.workspace.getRightLeaf(true);
     if (!leaf) {
-      new import_obsidian5.Notice("Unable to open the Version Control sidebar.");
+      new import_obsidian10.Notice("Unable to open the Version Control sidebar.");
       return;
     }
     await leaf.setViewState({ type: VIEW_TYPE, active: true });
@@ -17587,7 +18896,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     const openPaths = /* @__PURE__ */ new Set();
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const file = leaf.view?.file;
-      if (file instanceof import_obsidian5.TFile) openPaths.add(file.path);
+      if (file instanceof import_obsidian10.TFile) openPaths.add(file.path);
     }
     return openPaths;
   }
@@ -17601,7 +18910,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     }
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const view = leaf.view;
-      if (!(view?.file instanceof import_obsidian5.TFile) || view.file.path !== pathValue) continue;
+      if (!(view?.file instanceof import_obsidian10.TFile) || view.file.path !== pathValue) continue;
       const container = view.containerEl;
       if (!container) continue;
       const markerRoot = container.closest(".workspace-leaf-content") || container;
@@ -17614,12 +18923,12 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       view.getDisplayText = () => label;
       const leafAny = leaf;
       if (typeof leafAny.updateHeader === "function") leafAny.updateHeader();
-      const title = container.querySelector(".view-header-title");
-      if (title) {
-        title.textContent = label;
-        title.title = label;
-        title.setAttribute("aria-readonly", "true");
-        title.classList.add("vvc-history-preview-title-readonly");
+      const title2 = container.querySelector(".view-header-title");
+      if (title2) {
+        title2.textContent = label;
+        title2.title = label;
+        title2.setAttribute("aria-readonly", "true");
+        title2.classList.add("vvc-history-preview-title-readonly");
       }
       const actions = container.querySelector(".view-actions");
       if (actions && !actions.querySelector(".vvc-history-preview-use-button")) {
@@ -17655,7 +18964,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       const file = view?.file;
       const container = view?.containerEl;
       if (!container) continue;
-      const isHistoryPreview = file instanceof import_obsidian5.TFile && this.historyPreviewPaths.has(file.path);
+      const isHistoryPreview = file instanceof import_obsidian10.TFile && this.historyPreviewPaths.has(file.path);
       if (isHistoryPreview) continue;
       const markerRoot = container.closest(".workspace-leaf-content") || container;
       markerRoot.classList.remove("vvc-history-preview-view");
@@ -17663,10 +18972,10 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       container.classList.remove("vvc-history-preview-view");
       container.removeAttribute("data-vvc-history-preview-path");
       container.querySelector(".vvc-history-preview-use-button")?.remove();
-      const title = container.querySelector(".view-header-title.vvc-history-preview-title-readonly");
-      if (title) {
-        title.classList.remove("vvc-history-preview-title-readonly");
-        title.removeAttribute("aria-readonly");
+      const title2 = container.querySelector(".view-header-title.vvc-history-preview-title-readonly");
+      if (title2) {
+        title2.classList.remove("vvc-history-preview-title-readonly");
+        title2.removeAttribute("aria-readonly");
       }
       if (view.__vvcOriginalGetDisplayText) {
         view.getDisplayText = view.__vvcOriginalGetDisplayText;
@@ -17700,7 +19009,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     if (!info) return;
     try {
       const file = this.app.vault.getAbstractFileByPath(pathValue);
-      if (file !== info.file || !(file instanceof import_obsidian5.TFile)) return;
+      if (file !== info.file || !(file instanceof import_obsidian10.TFile)) return;
       assertNoUnsavedMarkdownViews(this.app, this.git.vaultPath, /* @__PURE__ */ new Set([pathValue]));
       const current = this.git.captureWorkingFileSnapshot(pathValue);
       if (JSON.stringify(current) !== JSON.stringify(info.snapshot)) return;
@@ -17712,7 +19021,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
   closeHistoryPreviewLeaves() {
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const file = leaf.view?.file;
-      if (!(file instanceof import_obsidian5.TFile) || !this.historyPreviewPaths.has(file.path)) continue;
+      if (!(file instanceof import_obsidian10.TFile) || !this.historyPreviewPaths.has(file.path)) continue;
       const info = this.historyPreviewInfo.get(file.path);
       try {
         assertNoUnsavedMarkdownViews(this.app, this.git.vaultPath, /* @__PURE__ */ new Set([file.path]));
@@ -17772,8 +19081,8 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     return path6.resolve(adapter.getBasePath());
   }
   vaultRelativePathForAbsolutePath(absolutePath) {
-    const basePath = fs8.realpathSync(this.vaultBasePath());
-    const resolved = path6.join(fs8.realpathSync(path6.dirname(absolutePath)), path6.basename(absolutePath));
+    const basePath = fs9.realpathSync(this.vaultBasePath());
+    const resolved = path6.join(fs9.realpathSync(path6.dirname(absolutePath)), path6.basename(absolutePath));
     const relative2 = path6.relative(basePath, resolved);
     if (!relative2 || relative2 === ".") return null;
     if (relative2 === ".." || relative2.startsWith(`..${path6.sep}`) || path6.isAbsolute(relative2)) return null;
@@ -17782,16 +19091,16 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
   sameFilesystemPath(left, right) {
     const resolve = (value) => {
       try {
-        return fs8.realpathSync(value);
+        return fs9.realpathSync(value);
       } catch (error) {
         if (error?.code !== "ENOENT") throw error;
-        return path6.join(fs8.realpathSync(path6.dirname(value)), path6.basename(value));
+        return path6.join(fs9.realpathSync(path6.dirname(value)), path6.basename(value));
       }
     };
     const a = resolve(left), b = resolve(right);
     if (a === b || process.platform === "win32" && a.toLowerCase() === b.toLowerCase()) return true;
     try {
-      const sa = fs8.statSync(left), sb = fs8.statSync(right);
+      const sa = fs9.statSync(left), sb = fs9.statSync(right);
       return sa.ino !== 0 && sa.dev === sb.dev && sa.ino === sb.ino;
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
@@ -17800,22 +19109,22 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
   }
   async writeHistoricalCopyAtomic(absolute, bytes, expected) {
     const temp = path6.join(path6.dirname(absolute), `.vvc-copy-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
-    const handle = await fs8.promises.open(temp, "wx", expected.mode ?? 420);
+    const handle = await fs9.promises.open(temp, "wx", expected.mode ?? 420);
     try {
-      await fs8.promises.writeFile(handle, bytes);
+      await fs9.promises.writeFile(handle, bytes);
       await handle.sync();
       if (JSON.stringify(snapshotRegularFile(absolute)) !== JSON.stringify(expected)) {
         throw new Error("Save target changed. Choose the file again.");
       }
-      if (expected.exists) fs8.renameSync(temp, absolute);
+      if (expected.exists) fs9.renameSync(temp, absolute);
       else {
-        fs8.linkSync(temp, absolute);
-        fs8.unlinkSync(temp);
+        fs9.linkSync(temp, absolute);
+        fs9.unlinkSync(temp);
       }
     } finally {
       await handle.close();
       try {
-        fs8.unlinkSync(temp);
+        fs9.unlinkSync(temp);
       } catch (error) {
         if (error?.code !== "ENOENT") console.warn("Retained historical copy temp", temp, error);
       }
@@ -17860,15 +19169,15 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
         const sourceExtension = /\.(markdown|md)$/i.exec(sourcePath)?.[0] || ".md";
         targetAbsolutePath += sourceExtension;
       } else if (!/\.(markdown|md)$/i.test(targetAbsolutePath)) {
-        new import_obsidian5.Notice("Historical Markdown copies must use a .md or .markdown extension.");
+        new import_obsidian10.Notice("Historical Markdown copies must use a .md or .markdown extension.");
         return;
       }
       if (this.sameFilesystemPath(targetAbsolutePath, sourceAbsolutePath)) {
-        new import_obsidian5.Notice('Choose a different file from the current working file. Use "Use this version" to replace it.');
+        new import_obsidian10.Notice('Choose a different file from the current working file. Use "Use this version" to replace it.');
         return;
       }
       if (this.sameFilesystemPath(targetAbsolutePath, previewAbsolutePath)) {
-        new import_obsidian5.Notice("Choose a different file from the temporary historical preview.");
+        new import_obsidian10.Notice("Choose a different file from the temporary historical preview.");
         return;
       }
       const expected = snapshotRegularFile(targetAbsolutePath);
@@ -17885,7 +19194,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       }
       if (vaultRelativePath) {
         const existing = this.app.vault.getAbstractFileByPath(vaultRelativePath);
-        if (existing instanceof import_obsidian5.TFile) {
+        if (existing instanceof import_obsidian10.TFile) {
           assertNoUnsavedMarkdownViews(this.app, basePath, /* @__PURE__ */ new Set([vaultRelativePath]));
           await this.app.vault.modify(existing, content2);
           targetFile = existing;
@@ -17895,7 +19204,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
           const slash = vaultRelativePath.lastIndexOf("/");
           const parentPath = slash >= 0 ? vaultRelativePath.slice(0, slash) : "";
           const parent = parentPath ? this.app.vault.getAbstractFileByPath(parentPath) : this.app.vault.getRoot();
-          if (parent instanceof import_obsidian5.TFolder) {
+          if (parent instanceof import_obsidian10.TFolder) {
             targetFile = await this.app.vault.create(vaultRelativePath, content2);
           } else {
             await this.writeHistoricalCopyAtomic(targetAbsolutePath, blob, expected);
@@ -17909,9 +19218,9 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
         await leaf.openFile(targetFile);
         await this.app.workspace.revealLeaf(leaf);
       }
-      new import_obsidian5.Notice(`Saved historical copy: ${targetAbsolutePath}`);
+      new import_obsidian10.Notice(`Saved historical copy: ${targetAbsolutePath}`);
     } catch (error) {
-      new import_obsidian5.Notice(error instanceof Error ? error.message : String(error));
+      new import_obsidian10.Notice(error instanceof Error ? error.message : String(error));
     }
   }
   async restoreFileFromHistory(filePath, entry) {
@@ -17924,7 +19233,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     const tracked = expected.git.index;
     const execute = async () => {
       await this.git.restoreFile(filePath, entry, expected);
-      new import_obsidian5.Notice(`Using ${filePath} from ${entry.shortHash}.`);
+      new import_obsidian10.Notice(`Using ${filePath} from ${entry.shortHash}.`);
       await this.refreshVersionControlNow();
     };
     if (dirty || expected.file.exists && !tracked) {
@@ -17934,14 +19243,14 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     await execute();
   }
   async makeDefaultBranchName(shortHash) {
-    const base = `from-${shortHash.replace(/[^A-Za-z0-9._-]/g, "-") || "version"}`;
+    const base2 = `from-${shortHash.replace(/[^A-Za-z0-9._-]/g, "-") || "version"}`;
     const existing = new Set((await this.git.branches()).map((branch) => branch.name));
-    if (!existing.has(base)) return base;
+    if (!existing.has(base2)) return base2;
     for (let i = 2; i < 1e3; i += 1) {
-      const candidate = `${base}-${i}`;
+      const candidate = `${base2}-${i}`;
       if (!existing.has(candidate)) return candidate;
     }
-    return `${base}-${Date.now()}`;
+    return `${base2}-${Date.now()}`;
   }
   async chooseTextFile(excludedPath) {
     return await new Promise((resolve) => {
@@ -17968,12 +19277,12 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
     try {
       await this.openDiffView(left, right);
     } catch (error) {
-      new import_obsidian5.Notice(gitFailureNotice(error, "diff"), 7e3);
+      new import_obsidian10.Notice(gitFailureNotice(error, "diff"), 7e3);
     }
   }
   async compareFileWith(first) {
     if (!isTextFile(first)) {
-      new import_obsidian5.Notice("Only text files can be compared.");
+      new import_obsidian10.Notice("Only text files can be compared.");
       return;
     }
     const second = await this.chooseTextFile(first.path);
@@ -17983,7 +19292,7 @@ var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
       const right = workingTreeDiffSource(second.path);
       await this.openDiffView(left, right);
     } catch (error) {
-      new import_obsidian5.Notice(gitFailureNotice(error, "diff"), 7e3);
+      new import_obsidian10.Notice(gitFailureNotice(error, "diff"), 7e3);
     }
   }
 };
