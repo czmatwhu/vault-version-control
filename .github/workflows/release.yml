@@ -23,6 +23,11 @@ jobs:
           import hashlib, json, os, pathlib
           tag = os.environ['RELEASE_TAG']
           expected = {
+              '0.3.1': {
+                  'main.js': '249eef3cd6c3a35412ae840e0ddd2aa68b2b60a3244b5129bc071edbb9cf38ef',
+                  'manifest.json': '37d488b0b4337daf358a395bd2ca5441db66f6fb4b87223ca97f814303aead98',
+                  'styles.css': '542f38b53f5d8687651667416c9dde40be82f20de88131c7410ec2dfc8664fae',
+              },
               '0.3.0': {
                   'main.js': '3dd37741cfa5f55822be3884fe2593ec5b029f796193f2b128f9a4c2046ff86d',
                   'manifest.json': '316a197445c8a1e821ffbcbef4181b52df6c8b4acc31e6c19b08e5959000130b',

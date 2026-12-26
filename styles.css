@@ -2247,3 +2247,30 @@ label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
   .vvc-attachment-row { gap: 6px; }
   .vvc-attachment-state { width: auto; }
 }
+
+.vvc-trash-storage {
+  background: var(--background-secondary);
+  border-radius: var(--radius-m);
+  margin: 12px 0;
+  padding: 6px 14px;
+}
+.vvc-trash-storage .vvc-attachment-bar { margin: 6px 0; }
+.vvc-trash-storage .vvc-attachment-bar > span { color: var(--text-normal); }
+.vvc-attachments .vvc-attachment-bar { font-variant-numeric: tabular-nums; }
+.vvc-bulk-filters select { min-width: 0; flex: 1; text-overflow: ellipsis; }
+.vvc-bulk-filters select:first-child { flex: 2; }
+.vvc-attachments progress.vvc-bulk-progress { width: 100%; }
+.vvc-attachments .vvc-bulk-filters ~ .vvc-attachment-list { max-height: min(42vh, max(18vh, 85vh - 420px)); }
+
+.vvc-image-cleanup .vvc-clean-image-preview {
+  display: block;
+  width: 100%;
+  height: min(24vh, 210px);
+  object-fit: contain;
+  margin-bottom: 12px;
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.vvc-image-cleanup .vvc-attachment-list { max-height: 20vh; }
+.vvc-image-cleanup .vvc-attachment-path { overflow-wrap: anywhere; font-weight: var(--font-semibold); }
+.vvc-image-cleanup label { cursor: pointer; }

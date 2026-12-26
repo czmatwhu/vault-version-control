@@ -2754,6 +2754,88 @@ function standaloneStamp(host, name2) {
   return fingerprint(stat2);
 }
 
+// src/attachments/AttachmentFolders.ts
+var fs2 = require("fs");
+var path = require("path");
+function attachmentRoot(host) {
+  const setting = host.app.vault.getConfig?.("attachmentFolderPath");
+  if (typeof setting !== "string" || !setting || setting === "/" || setting === "." || setting.startsWith("./")) return "attachments";
+  const parts = [];
+  for (const part of setting.replace(/\/+$/, "").split("/")) {
+    if (/[{}$]/.test(part)) break;
+    if (!part || part.startsWith(".") || /[\\:]/.test(part)) return "attachments";
+    parts.push(part);
+  }
+  return parts.join("/") || "attachments";
+}
+function folderIdentity(info) {
+  return [info.dev, info.ino, info.birthtimeMs].join(":");
+}
+function folderPlan(folders, moved) {
+  const gone = new Set(moved?.map((name2) => name2.normalize("NFC")));
+  const plan = [];
+  for (let i = folders.length - 1; i >= 0; i--) {
+    const folder = folders[i];
+    if (moved && !folder.children.length) continue;
+    if (folder.children.every((child) => gone.has((folder.path + "/" + child).normalize("NFC")))) {
+      gone.add(folder.path.normalize("NFC"));
+      plan.push(folder);
+    }
+  }
+  return plan;
+}
+function checkedDirectory(host, name2, root) {
+  if (!name2.startsWith(root + "/") || !visiblePath(host, name2) || /[\\:]/.test(name2))
+    throw new Error("Outside the attachment folder.");
+  const absolute = host.checkedPath(name2);
+  let prefix = "";
+  for (const part of name2.split("/")) {
+    prefix = prefix ? prefix + "/" + part : part;
+    const dir = host.checkedPath(prefix);
+    const info = fs2.lstatSync(dir, { throwIfNoEntry: false });
+    if (info && !info.isDirectory()) throw new Error("Unsafe folder.");
+    if (info && fs2.lstatSync(path.join(dir, ".git"), { throwIfNoEntry: false }))
+      throw new Error("Nested repository.");
+  }
+  return absolute;
+}
+async function removeFolders(host, folders, signal, progress) {
+  const removed = [], skipped = [];
+  const root = attachmentRoot(host);
+  const ordered = [...folders].sort((a, b) => b.path.split("/").length - a.path.split("/").length);
+  for (const [i, folder] of ordered.entries()) {
+    if (i && i % 32 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+    progress("Removing empty folders \xB7 " + (i + 1) + " / " + ordered.length);
+    if (signal.aborted) break;
+    host.checkReady();
+    try {
+      const absolute = checkedDirectory(host, folder.path, root);
+      const info = fs2.lstatSync(absolute);
+      if (!info.isDirectory() || folderIdentity(info) !== folder.identity || fs2.readdirSync(absolute).length)
+        throw new Error("Changed or not empty.");
+      fs2.rmdirSync(absolute);
+      removed.push(folder.path);
+    } catch (e) {
+      skipped.push(folder.path + " \xB7 " + e.message);
+    }
+  }
+  return { removed, skipped };
+}
+function ensureRestoreParents(host, name2) {
+  const root = attachmentRoot(host);
+  let prefix = "";
+  for (const part of name2.split("/").slice(0, -1)) {
+    prefix = prefix ? prefix + "/" + part : part;
+    const dir = host.checkedPath(prefix);
+    if (!fs2.lstatSync(dir, { throwIfNoEntry: false })) {
+      checkedDirectory(host, prefix, root);
+      fs2.mkdirSync(dir);
+    }
+    if (!fs2.lstatSync(dir).isDirectory() || fs2.lstatSync(path.join(dir, ".git"), { throwIfNoEntry: false }))
+      throw new Error("Unsafe or nested repository folder.");
+  }
+}
+
 // src/attachments/RemoteAttachmentPanel.ts
 var import_obsidian2 = require("obsidian");
 
@@ -3287,7 +3369,7 @@ var AttachmentReferences = class {
       }
     }
   }
-  add(file, text) {
+  add(file, text, projected = false) {
     const source2 = file.path;
     const drawing = isDrawing(source2, text);
     const kind = drawing ? "Protected" : "Referenced";
@@ -3300,7 +3382,7 @@ var AttachmentReferences = class {
         if (typeof node.file === "string") this.resolve(source2, node.file, "Protected");
         if (typeof node.text === "string") this.readLinks(source2, node.text, "Protected");
       }
-    } else {
+    } else if (!projected) {
       const meta2 = this.cache.getFileCache(file);
       if (!meta2 && /\.md$/i.test(source2)) throw new Error("Waiting for the Markdown index: " + source2);
       for (const target of Object.keys(this.cache.resolvedLinks[source2] || {})) {
@@ -3339,14 +3421,14 @@ var AttachmentReferences = class {
       for (const length of this.lengths) {
         if (length > end) continue;
         const group = this.names.get(raw.slice(end - length, end));
-        if (group) for (const path5 of group) this.mark(path5, "Uncertain", "Possible reference in " + source2);
+        if (group) for (const path7 of group) this.mark(path7, "Uncertain", "Possible reference in " + source2);
       }
     }
   }
 };
 
 // src/git/restore.ts
-var fs2 = require("fs");
+var fs3 = require("fs");
 var { createHash } = require("crypto");
 var { spawn } = require("child_process");
 var RestoreSafetyError = class extends Error {
@@ -3360,7 +3442,7 @@ function fileStamp(stat2) {
   return [stat2.dev, stat2.ino, stat2.mode, stat2.size, stat2.ctimeMs, stat2.mtimeMs].join(":");
 }
 function verifyTarget(absolute, snapshot) {
-  if (snapshot.exists && snapshot.stamp !== fileStamp(fs2.lstatSync(absolute))) {
+  if (snapshot.exists && snapshot.stamp !== fileStamp(fs3.lstatSync(absolute))) {
     throw new Error("File changed before replacement. Review and retry.");
   }
 }
@@ -3370,17 +3452,17 @@ function sameFile(a, b) {
 async function restoreSnapshot(absolute, blobId) {
   let stat2;
   try {
-    stat2 = fs2.lstatSync(absolute);
+    stat2 = fs3.lstatSync(absolute);
   } catch (error) {
     if (error?.code !== "ENOENT" || blobId) throw error;
     return { exists: false, stamp: null, sha256: null, dev: null, ino: null, mode: null };
   }
   if (!stat2.isFile()) throw new Error("Target is not a regular file.");
-  const handle = await fs2.promises.open(absolute, fs2.constants.O_RDONLY | (fs2.constants.O_NOFOLLOW || 0));
+  const handle = await fs3.promises.open(absolute, fs3.constants.O_RDONLY | (fs3.constants.O_NOFOLLOW || 0));
   try {
     const before = await handle.stat();
     if (!sameFile(stat2, before)) throw new Error("File changed before verification.");
-    const digest = createHash("sha256");
+    const digest2 = createHash("sha256");
     const gitDigest = blobId && createHash(blobId.length === 40 ? "sha1" : "sha256").update(`blob ${before.size}\0`);
     const chunk = Buffer.allocUnsafe(256 * 1024);
     let total2 = 0;
@@ -3389,14 +3471,14 @@ async function restoreSnapshot(absolute, blobId) {
       if (!bytesRead) throw new Error("File changed during verification.");
       total2 += bytesRead;
       const bytes = chunk.subarray(0, bytesRead);
-      digest.update(bytes);
+      digest2.update(bytes);
       gitDigest?.update(bytes);
     }
-    if (!sameFile(before, await handle.stat()) || !sameFile(before, fs2.lstatSync(absolute))) {
+    if (!sameFile(before, await handle.stat()) || !sameFile(before, fs3.lstatSync(absolute))) {
       throw new Error("File changed during verification.");
     }
     if (gitDigest && gitDigest.digest("hex") !== blobId) throw new Error("Restored content does not match the Git blob.");
-    return { exists: true, stamp: fileStamp(before), sha256: digest.digest("hex"), dev: before.dev, ino: before.ino, mode: before.mode & 511 };
+    return { exists: true, stamp: fileStamp(before), sha256: digest2.digest("hex"), dev: before.dev, ino: before.ino, mode: before.mode & 511 };
   } finally {
     await handle.close();
   }
@@ -3421,7 +3503,7 @@ async function writeRestoreBlob(executable, cwd, blobId, handle) {
   await handle.sync();
 }
 function verifyRestoreTemp(absolute, verified) {
-  if (!sameFile(verified, fs2.lstatSync(absolute))) throw new Error("Restore temporary file changed.");
+  if (!sameFile(verified, fs3.lstatSync(absolute))) throw new Error("Restore temporary file changed.");
 }
 
 // src/attachments/StaticSvg.ts
@@ -8000,7 +8082,7 @@ function localTarget(source2, target, link) {
   const relative2 = posix.relative("/" + posix.dirname(source2), "/" + target);
   return relative2.split("/").map((part) => encodeURIComponent(part).replace(/[!'()*]/g, (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase())).join("/") + link.fragment;
 }
-function attachmentName(href, ext, digest) {
+function attachmentName(href, ext, digest2) {
   let stem = "";
   try {
     stem = decodeURIComponent(new URL(href).pathname.split("/").pop() || "");
@@ -8008,13 +8090,13 @@ function attachmentName(href, ext, digest) {
   }
   stem = stem.replace(/\.[a-z0-9]{1,8}$/i, "").normalize("NFC").replace(/[^\p{L}\p{N} _-]/gu, "-").replace(/^[- ]+|[- ]+$/g, "").slice(0, 60).trim();
   if (!stem || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(stem)) stem = "attachment";
-  return stem + "-" + digest.slice(0, 10) + "." + ext;
+  return stem + "-" + digest2.slice(0, 10) + "." + ext;
 }
 
 // src/attachments/RemoteAttachments.ts
-var fs3 = require("fs");
+var fs4 = require("fs");
 var crypto = require("crypto");
-var path = require("path");
+var path2 = require("path");
 var hash = (data) => crypto.createHash("sha256").update(data).digest("hex");
 var RemoteAttachments = class {
   constructor(host, fetch = downloadMedia) {
@@ -8032,7 +8114,7 @@ var RemoteAttachments = class {
       const before = standaloneStamp(host, name2);
       const text = await host.app.vault.read(file);
       if (signal.aborted) return;
-      if (before !== standaloneStamp(host, name2) || file.path !== name2 || text.includes("\0") || !Buffer.from(text).equals(await fs3.promises.readFile(host.checkedPath(name2)))) {
+      if (before !== standaloneStamp(host, name2) || file.path !== name2 || text.includes("\0") || !Buffer.from(text).equals(await fs4.promises.readFile(host.checkedPath(name2)))) {
         throw new Error("Changed or unsupported note: " + name2);
       }
       if (isDrawing(name2, text)) return;
@@ -8065,7 +8147,7 @@ var RemoteAttachments = class {
   }
   async store(item, data, known, bySize, signal, report) {
     const { bytes, ext } = data;
-    const digest = hash(bytes);
+    const digest2 = hash(bytes);
     const host = this.host;
     const first = item.occurrences[0].note;
     const targets = (name3) => item.occurrences.map(({ note, link }) => {
@@ -8074,7 +8156,7 @@ var RemoteAttachments = class {
     });
     const candidates2 = bySize.get(bytes.length) || [];
     for (const candidate of candidates2) {
-      if (signal.aborted || known.has(digest)) break;
+      if (signal.aborted || known.has(digest2)) break;
       if (candidate.extension.toLowerCase().replace(/^jpeg$/, "jpg") !== ext) continue;
       try {
         const name3 = candidate.path;
@@ -8084,7 +8166,7 @@ var RemoteAttachments = class {
       } catch {
       }
     }
-    const existing = known.get(digest);
+    const existing = known.get(digest2);
     if (existing && standaloneStamp(host, existing.name) === existing.stamp) {
       const links2 = targets(existing.name);
       report.reused++;
@@ -8092,15 +8174,15 @@ var RemoteAttachments = class {
     }
     if (signal.aborted) throw new Error("Cancelled.");
     this.checkNote(first);
-    const filename = attachmentName(item.href, ext, digest);
+    const filename = attachmentName(item.href, ext, digest2);
     const name2 = await host.app.fileManager.getAvailablePathForAttachment(filename, first.name);
     if (!editablePath(host, name2) || !name2.endsWith("." + ext) || host.app.vault.getAbstractFileByPath(name2)) {
       throw new Error("Unavailable attachment path.");
     }
     const links = targets(name2);
     const absolute = host.checkedPath(name2);
-    const temp = path.join(path.dirname(absolute), ".vvc-download-" + crypto.randomBytes(16).toString("hex"));
-    const handle = await fs3.promises.open(temp, "wx", 384);
+    const temp = path2.join(path2.dirname(absolute), ".vvc-download-" + crypto.randomBytes(16).toString("hex"));
+    const handle = await fs4.promises.open(temp, "wx", 384);
     try {
       try {
         await handle.writeFile(bytes);
@@ -8112,16 +8194,16 @@ var RemoteAttachments = class {
       host.checkReady();
       this.checkNote(first);
       host.checkedPath(name2);
-      fs3.linkSync(temp, absolute);
+      fs4.linkSync(temp, absolute);
       report.created.push(name2);
     } finally {
-      await fs3.promises.unlink(temp);
+      await fs4.promises.unlink(temp);
     }
     const stored = { name: name2, stamp: standaloneStamp(host, name2) };
-    if ((await restoreSnapshot(absolute)).sha256 !== digest || standaloneStamp(host, name2) !== stored.stamp) {
+    if ((await restoreSnapshot(absolute)).sha256 !== digest2 || standaloneStamp(host, name2) !== stored.stamp) {
       throw new Error("Saved attachment changed.");
     }
-    known.set(digest, stored);
+    known.set(digest2, stored);
     return { stored, links };
   }
   async run(items, progress, local) {
@@ -8261,14 +8343,17 @@ function problem(error) {
 }
 var pageSize = 50;
 function pagedList(root, items, options) {
-  let page = 0;
+  let page = options.state?.page || 0;
   let matches = items;
   if (options.matches) {
     const search = el(root, "input", "vvc-attachment-search");
     search.type = "search";
     search.placeholder = options.placeholder || "Filter by path";
     search.setAttribute("aria-label", search.placeholder);
+    search.value = options.state?.query || "";
+    if (search.value) matches = items.filter((item) => options.matches(item, search.value.trim().toLowerCase()));
     search.addEventListener("input", () => {
+      if (options.state) options.state.query = search.value;
       const query = search.value.trim().toLowerCase();
       matches = query ? items.filter((item) => options.matches(item, query)) : items;
       page = 0;
@@ -8278,6 +8363,8 @@ function pagedList(root, items, options) {
   const list = el(root, "div", "vvc-attachment-list");
   const pager = el(root, "div", "vvc-attachment-bar");
   const draw = () => {
+    page = Math.min(page, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
+    if (options.state) options.state.page = page;
     const start = page * pageSize;
     const visible = matches.slice(start, start + pageSize);
     list.replaceChildren();
@@ -8289,6 +8376,12 @@ function pagedList(root, items, options) {
       options.select(visible);
       draw();
     });
+    if (options.selectAll && matches.length > pageSize)
+      action(pager, "Select all " + matches.length + " matches", () => {
+        options.selectAll(matches);
+        draw();
+      });
+    options.visible?.(visible);
     if (options.select || matches.length > pageSize) {
       el(pager, "span", "", matches.length ? `${start + 1}\u2013${start + visible.length} of ${matches.length}` : "0 results");
     }
@@ -8548,28 +8641,167 @@ var RemoteAttachmentPanel = class {
 // src/attachments/AttachmentManagerModal.ts
 var import_obsidian3 = require("obsidian");
 
+// src/attachments/ImageEdits.ts
+var fs5 = require("fs");
+var path3 = require("path");
+var imagePattern = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i;
+var digest = (text) => require("crypto").createHash("sha256").update(text).digest("hex");
+function imageSpans(text) {
+  const start = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text)?.[0].length || 0;
+  const body = text.slice(start);
+  const tree = parser.parse(body);
+  const excluded = excludedRanges(body, tree);
+  const result = [];
+  function add(from, to, raw) {
+    if (excluded.some(([a, b]) => a < to && b > from)) return;
+    const target = decodeHTMLStrict(raw.trim().replace(/\\([ ()[\]#])/g, "$1"));
+    if (!/^https?:\/\//i.test(target) && (!imagePattern.test(target.split(/[?#]/)[0]) || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(target))) return;
+    result.push({ from: from + start, to: to + start, target });
+  }
+  tree.iterate({ enter(node) {
+    const { from, to, name: name2 } = node;
+    if (name2 === "Image") {
+      const wiki = /^!\[\[([^\]\n|]+?)(?:\\?\|[^\]\n]*)?\]\]$/.exec(body.slice(from, to));
+      const url = node.node.getChild("URL");
+      if (wiki) add(from, to, wiki[1]);
+      else if (url) add(from, to, body.slice(url.from, url.to).replace(/^<|>$/g, ""));
+      return false;
+    }
+    if (name2 === "HTMLTag" || name2 === "HTMLBlock") {
+      const html = body.slice(from, to);
+      if (/<!--|<(script|style|pre|code|textarea)\b/i.test(html)) return false;
+      for (const m of html.matchAll(/<img\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi)) {
+        const src = /\ssrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(m[0]);
+        if (src) add(from + m.index, from + m.index + m[0].length, src[1] || src[2] || src[3]);
+      }
+      return false;
+    }
+  } });
+  return result;
+}
+function patchFor(name2, text, spans) {
+  let after = "", end = 0;
+  const removed = spans.map(({ from, to }) => {
+    if (from < end || to <= from || to > text.length) throw new Error("Invalid image position.");
+    after += text.slice(end, from);
+    end = to;
+    return { from, raw: text.slice(from, to) };
+  });
+  after += text.slice(end);
+  return { patch: { name: name2, before: digest(text), after: digest(after), removed }, after };
+}
+function transform(text, patch, restore) {
+  if (digest(text) !== (restore ? patch.after : patch.before)) throw new Error("Note changed: " + patch.name);
+  const items = restore ? patch.removed : [...patch.removed].reverse();
+  for (const { from, raw } of items) {
+    if (from > text.length || !restore && text.slice(from, from + raw.length) !== raw) throw new Error("Image position changed.");
+    text = text.slice(0, from) + (restore ? raw : "") + text.slice(restore ? from : from + raw.length);
+  }
+  if (digest(text) !== (restore ? patch.before : patch.after)) throw new Error("Invalid image record.");
+  if (restore) {
+    const spans = imageSpans(text);
+    if (!items.every(({ from, raw }) => spans.some((s) => s.from === from && s.to === from + raw.length)))
+      throw new Error("Invalid image markup.");
+  }
+  return text;
+}
+function safeNote(host, name2) {
+  if (!/\.(md|markdown)$/i.test(name2) || isDrawing(name2, "")) throw new Error("Unsupported note.");
+  const stamp = standaloneStamp(host, name2);
+  let dir = host.root;
+  for (const part of name2.split("/").slice(0, -1)) {
+    dir = path3.join(dir, part);
+    if (fs5.lstatSync(path3.join(dir, ".git"), { throwIfNoEntry: false })) throw new Error("Nested repository.");
+  }
+  return stamp;
+}
+async function editorsReady(host) {
+  for (let i = 0; ; i++) {
+    try {
+      host.checkReady();
+      return;
+    } catch (e) {
+      if (i >= 20 || !/Unsaved editor/.test(e.message)) throw e;
+      await new Promise((resolve) => window.setTimeout(resolve, 50));
+    }
+  }
+}
+async function editNotes(host, patches, restore, signal, commit) {
+  const { vault } = host.app;
+  const changes = [];
+  for (const patch of patches) {
+    const file = vault.getAbstractFileByPath(patch.name);
+    if (!file || signal.aborted) throw new Error("Missing note or cancelled.");
+    const stamp = safeNote(host, patch.name);
+    const text = await vault.read(file);
+    if (isDrawing(file.path, text)) throw new Error("Drawing notes are protected.");
+    transform(text, patch, restore);
+    changes.push({ file, stamp, patch });
+  }
+  const applied = [];
+  const write = async (item, rollback = false) => {
+    const { file, stamp, patch } = item;
+    await editorsReady(host);
+    await vault.process(file, (text) => {
+      host.checkReady();
+      const current = safeNote(host, patch.name);
+      if (file.path !== patch.name || vault.getAbstractFileByPath(patch.name) !== file || !rollback && (current !== stamp || signal.aborted)) throw new Error("Note changed or cancelled.");
+      return transform(text, patch, rollback ? !restore : restore);
+    });
+  };
+  try {
+    for (const change of changes) {
+      await write(change);
+      applied.push(change);
+    }
+    await editorsReady(host);
+    if (signal.aborted) throw new Error("Cancelled.");
+    await commit();
+  } catch (e) {
+    const failed = [];
+    for (const item of applied.reverse()) {
+      try {
+        await write(item, true);
+      } catch {
+        failed.push(item.patch.name);
+      }
+    }
+    if (failed.length) throw new Error("Rollback incomplete. Check " + failed.join(", "));
+    throw e;
+  }
+}
+
 // src/attachments/CleanupHistory.ts
-var fs4 = require("fs");
-var path2 = require("path");
+var fs6 = require("fs");
+var path4 = require("path");
 var id = () => require("crypto").randomBytes(16).toString("hex");
 var validId = /^[a-f0-9]{32}$/;
 var indexedId = /^(\d{13})-([a-f0-9]{32})-[a-f0-9]{32}$/;
+var managed = ".trash/vault-version-control/";
+function destination(entry) {
+  return managed + entry.batch + "/" + entry.path;
+}
 function candidates(name2) {
-  return [.../* @__PURE__ */ new Set([".trash/" + name2, ".trash/" + path2.posix.basename(name2)])];
+  return [.../* @__PURE__ */ new Set([".trash/" + name2, ".trash/" + path4.posix.basename(name2)])];
 }
 function stat(file) {
-  return fs4.lstatSync(file, { throwIfNoEntry: false });
+  return fs6.lstatSync(file, { throwIfNoEntry: false });
 }
 var CleanupHistory = class {
   constructor(host) {
     this.host = host;
     this.folder = host.app.vault.configDir + "/plugins/vault-version-control/cleanup-history";
   }
-  start() {
+  start(notesOnly = false) {
     const dir = this.host.checkedPath(this.folder);
-    fs4.mkdirSync(dir, { recursive: true, mode: 448 });
+    fs6.mkdirSync(dir, { recursive: true, mode: 448 });
     this.host.checkedPath(this.folder + "/check");
-    return id();
+    const batch = id();
+    if (notesOnly) return batch;
+    const folder = managed + batch;
+    this.host.checkedPath(folder + "/check");
+    fs6.mkdirSync(this.host.checkedPath(folder), { recursive: true, mode: 448 });
+    return batch;
   }
   file(key2) {
     if (!validId.test(key2) && !indexedId.test(key2)) throw new Error("Invalid cleanup ID.");
@@ -8577,8 +8809,9 @@ var CleanupHistory = class {
   }
   async write(entry, initial = false) {
     const target = this.file(entry.id);
+    if (require("buffer").Buffer.byteLength(JSON.stringify(entry)) > 2 * 1024 * 1024 - 1024) throw new Error("Too many references for one cleanup.");
     const temp = target + "." + id() + ".tmp";
-    const handle = await fs4.promises.open(temp, "wx", 384);
+    const handle = await fs6.promises.open(temp, "wx", 384);
     try {
       try {
         await handle.writeFile(JSON.stringify(entry) + "\n");
@@ -8588,12 +8821,12 @@ var CleanupHistory = class {
       }
       this.file(entry.id);
       if (initial) {
-        fs4.linkSync(temp, target);
-        fs4.unlinkSync(temp);
-      } else fs4.renameSync(temp, target);
+        fs6.linkSync(temp, target);
+        fs6.unlinkSync(temp);
+      } else fs6.renameSync(temp, target);
     } catch (error) {
       try {
-        fs4.unlinkSync(temp);
+        fs6.unlinkSync(temp);
       } catch {
       }
       throw error;
@@ -8602,20 +8835,21 @@ var CleanupHistory = class {
   read(key2) {
     const file = this.file(key2);
     const info = stat(file);
-    if (!info?.isFile() || info.nlink !== 1 || info.size > 65536) throw new Error("Unsafe cleanup record.");
-    const entry = JSON.parse(fs4.readFileSync(file, "utf8"));
+    if (!info?.isFile() || info.nlink !== 1 || info.size > 2 * 1024 * 1024) throw new Error("Unsafe cleanup record.");
+    const entry = JSON.parse(fs6.readFileSync(file, "utf8"));
     const name2 = entry?.path;
     const index = indexedId.exec(key2);
-    if (index && (entry?.time !== Number(index[1]) || entry?.batch !== index[2]) || entry?.id !== key2 || !validId.test(entry.batch) || !Number.isSafeInteger(entry.time) || typeof name2 !== "string" || !attachmentPattern.test(name2) || /[\\:\0]/.test(name2) || !visiblePath(this.host, name2) || !["Tracked", "Ignored", "Untracked", "No repository"].includes(entry.git) || !Number.isSafeInteger(entry.size) || entry.size < 0 || !/^[0-9a-f]{64}$/.test(entry.digest) || !["pending", "moved", "restored"].includes(entry.state) || entry.state !== "pending" && !candidates(name2).includes(entry.trash)) {
+    if (entry?.patches !== void 0 && (!Array.isArray(entry.patches) || !entry.patches.length || entry.patches.some((p) => typeof p?.name !== "string" || !visiblePath(this.host, p.name) || !/\.(md|markdown)$/i.test(p.name) || !/^[a-f0-9]{64}$/.test(p.before) || !/^[a-f0-9]{64}$/.test(p.after) || !Array.isArray(p.removed) || !p.removed.length || p.removed.some((r) => !Number.isSafeInteger(r?.from) || r.from < 0 || typeof r.raw !== "string" || !r.raw)))) throw new Error("Invalid reference record.");
+    if (index && (entry?.time !== Number(index[1]) || entry?.batch !== index[2]) || entry?.id !== key2 || !validId.test(entry.batch) || !Number.isSafeInteger(entry.time) || typeof name2 !== "string" || (entry.notesOnly ? !entry.patches || entry.path !== entry.patches[0].name || entry.trash !== "" || entry.size !== 0 : !attachmentPattern.test(name2)) || /[\\:\0]/.test(name2) || !visiblePath(this.host, name2) || !["Tracked", "Ignored", "Untracked", "No repository"].includes(entry.git) || !Number.isSafeInteger(entry.size) || entry.size < 0 || !/^[0-9a-f]{64}$/.test(entry.digest) || !["pending", "moved", "restored"].includes(entry.state) || !entry.notesOnly && entry.state !== "pending" && entry.trash !== destination(entry) && !candidates(name2).includes(entry.trash)) {
       throw new Error("Invalid cleanup record.");
     }
     return entry;
   }
   index() {
-    const dir = path2.dirname(this.file("0".repeat(32)));
+    const dir = path4.dirname(this.file("0".repeat(32)));
     const keys = [];
     let invalid = 0;
-    if (stat(dir)) for (const name2 of fs4.readdirSync(dir)) {
+    if (stat(dir)) for (const name2 of fs6.readdirSync(dir)) {
       if (!name2.endsWith(".json")) continue;
       const key2 = name2.slice(0, -5);
       const match = indexedId.exec(key2);
@@ -8656,28 +8890,197 @@ var CleanupHistory = class {
       git: row.git,
       digest: snapshot.sha256,
       state: "pending",
-      trash: "",
+      trash: managed + batch + "/" + row.path,
       stamp: ""
     };
     return record;
   }
-  checkTrash(original) {
-    for (const name2 of candidates(original)) {
-      if (stat(this.host.checkedPath(name2))) throw new Error("A trash entry already exists for " + name2 + ". Review .trash before retrying.");
-    }
+  async beginNotes(patches) {
+    const batch = this.start(true), time = Date.now();
+    const record = {
+      batch,
+      id: time + "-" + batch + "-" + id(),
+      time,
+      path: patches[0].name,
+      patches,
+      notesOnly: true,
+      size: 0,
+      git: "No repository",
+      digest: patches[0].before,
+      state: "pending",
+      trash: "",
+      stamp: ""
+    };
+    await this.write(record, true);
+    return record;
+  }
+  async finishNotes(record) {
+    await this.write({ ...record, state: "moved" });
   }
   async begin(record) {
-    this.checkTrash(record.path);
+    const target = this.host.checkedPath(destination(record));
+    fs6.mkdirSync(path4.dirname(target), { recursive: true, mode: 448 });
     await this.write(record, true);
   }
+  async discardPending(record) {
+    if (record.state !== "pending" || JSON.stringify(this.read(record.id)) !== JSON.stringify(record))
+      throw new Error("Cleanup record changed.");
+    fs6.unlinkSync(this.file(record.id));
+  }
+  // Exclusive creation, even when a destination appears after review. An
+  // interruption between link and unlink leaves both paths for manual recovery.
+  transfer(record) {
+    this.relocate(record.path, destination(record));
+  }
+  async reverseTransfer(record) {
+    const trash = destination(record);
+    const copy = await restoreSnapshot(this.host.checkedPath(trash));
+    const file = this.host.checkedPath(trash);
+    if (copy.sha256 !== record.digest || stat(file)?.nlink !== 1 || stat(this.host.checkedPath(record.path)))
+      throw new Error("Rollback incomplete. Inspect the original image and trash.");
+    verifyTarget(file, copy);
+    this.relocate(trash, record.path);
+    this.prune(trash);
+  }
+  relocate(origin, dest) {
+    const from = this.host.checkedPath(origin);
+    const to = this.host.checkedPath(dest);
+    fs6.linkSync(from, to);
+    const source2 = stat(this.host.checkedPath(origin));
+    const copy = stat(this.host.checkedPath(dest));
+    if (!source2?.isFile() || source2.nlink !== 2 || copy?.dev !== source2.dev || copy?.ino !== source2.ino) {
+      throw new Error("Concurrent change. Inspect both paths.");
+    }
+    fs6.unlinkSync(from);
+  }
   async finish(record) {
-    const found = candidates(record.path).filter((name2) => stat(this.host.checkedPath(name2)));
-    if (found.length !== 1 || stat(this.host.checkedPath(record.path))) throw new Error("Check the original path and .trash manually.");
-    const file = this.host.checkedPath(found[0]);
+    const file = this.host.checkedPath(destination(record));
     const snapshot = await restoreSnapshot(file);
-    verifyTarget(this.host.checkedPath(found[0]), snapshot);
-    if (snapshot.sha256 !== record.digest || stat(file).nlink !== 1) throw new Error("Trash copy changed. Inspect .trash manually.");
-    await this.write({ ...record, state: "moved", trash: found[0], stamp: snapshot.stamp });
+    verifyTarget(this.host.checkedPath(destination(record)), snapshot);
+    if (stat(this.host.checkedPath(record.path)) || snapshot.sha256 !== record.digest || stat(file).nlink !== 1)
+      throw new Error("Trash copy changed. Inspect .trash manually.");
+    await this.write({ ...record, state: "moved", stamp: snapshot.stamp });
+  }
+  prune(name2) {
+    if (!name2.startsWith(managed)) return;
+    let dir = path4.posix.dirname(name2);
+    while (dir.startsWith(managed)) {
+      try {
+        fs6.rmdirSync(this.host.checkedPath(dir));
+      } catch {
+        break;
+      }
+      dir = path4.posix.dirname(dir);
+    }
+  }
+  // Never infer ownership from a filename. Unrecorded private batches,
+  // interrupted moves and ambiguous journals must not enter the legacy purge.
+  async inventory(cancelled) {
+    const { keys, invalid } = this.index();
+    let unreadable = invalid;
+    const owned = [], other = [];
+    const reserved = /* @__PURE__ */ new Set();
+    const restored = [];
+    const normalize = (s) => s.normalize("NFC").toLowerCase();
+    let skipped = 0;
+    for (let i = 0; i < keys.length; i += 50) {
+      if (cancelled()) return;
+      const page = this.load(keys.slice(i, i + 50));
+      unreadable += page.invalid;
+      for (const entry of page.records) {
+        if (entry.state === "restored" || entry.notesOnly && entry.state === "moved") {
+          restored.push(entry);
+          continue;
+        }
+        if (entry.state === "pending") {
+          candidates(entry.path).forEach((p) => reserved.add(normalize(p)));
+          skipped++;
+          continue;
+        }
+        reserved.add(normalize(entry.trash));
+        try {
+          const info = stat(this.host.checkedPath(entry.trash));
+          if (info?.isFile() && info.nlink === 1 && info.size === entry.size && fileStamp(info) === entry.stamp)
+            owned.push({ path: entry.trash, size: entry.size, stamp: entry.stamp, record: entry });
+          else skipped++;
+        } catch {
+          skipped++;
+        }
+      }
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    }
+    const dirs = [".trash"];
+    let seen = 0;
+    while (!unreadable && dirs.length) {
+      const dir = dirs.pop();
+      const absolute = this.host.checkedPath(dir);
+      if (!stat(absolute)?.isDirectory()) continue;
+      for (const name2 of fs6.readdirSync(absolute)) {
+        if (++seen % 100 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+        if (cancelled()) return;
+        const relative2 = dir + "/" + name2;
+        if (name2.startsWith(".") || /[\\:\0]/.test(name2) || normalize(relative2) === managed.slice(0, -1) || reserved.has(normalize(relative2))) continue;
+        const info = stat(this.host.checkedPath(relative2));
+        if (info?.isDirectory()) dirs.push(relative2);
+        else if (info?.isFile() && info.nlink === 1 && attachmentPattern.test(name2))
+          other.push({ path: relative2, size: info.size, stamp: fileStamp(info) });
+      }
+    }
+    return { owned, other, restored, skipped, unreadable };
+  }
+  async purge(items, restored, progress) {
+    const errors = [];
+    let removed = 0, bytes = 0, cleared = 0;
+    const result = await this.host.batch.run([0], async (_, signal) => {
+      this.host.checkReady();
+      const current = await this.inventory(() => signal.aborted);
+      if (!current || signal.aborted) return;
+      const allowed = new Map([...current.owned, ...current.other].map((item) => [item.path, item]));
+      const forget = (record) => {
+        if (JSON.stringify(this.read(record.id)) !== JSON.stringify(record)) throw new Error("Record changed.");
+        fs6.unlinkSync(this.file(record.id));
+        cleared++;
+      };
+      for (const [i, item] of items.entries()) {
+        progress("Permanently deleting " + (i + 1) + " / " + items.length + " \xB7 " + item.path);
+        if (signal.aborted) return;
+        this.host.checkReady();
+        try {
+          const fresh = allowed.get(item.path);
+          if (!fresh || JSON.stringify(fresh) !== JSON.stringify(item)) throw new Error("Trash entry changed.");
+          const record = item.record;
+          if (record) {
+            const copy = await restoreSnapshot(this.host.checkedPath(item.path));
+            if (copy.sha256 !== record.digest || JSON.stringify(this.read(record.id)) !== JSON.stringify(record))
+              throw new Error("Copy or record changed.");
+          }
+          if (signal.aborted) return;
+          const file = this.host.checkedPath(item.path);
+          const info = stat(file);
+          if (!info?.isFile() || info.nlink !== 1 || fileStamp(info) !== item.stamp) throw new Error("File changed.");
+          fs6.unlinkSync(file);
+          removed++;
+          bytes += item.size;
+          if (record) {
+            forget(record);
+            this.prune(item.path);
+          }
+        } catch (e) {
+          errors.push(item.path + " \xB7 " + e.message);
+        }
+        if (i % 50 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
+      }
+      for (const entry of restored) {
+        if (signal.aborted) return;
+        try {
+          if (entry.state === "restored" || entry.notesOnly && entry.state === "moved") forget(entry);
+        } catch (e) {
+          errors.push(entry.path + " \xB7 " + e.message);
+        }
+      }
+    });
+    if (result.cancelled) errors.push("Cancelled.");
+    return { removed, bytes, cleared, errors };
   }
   async undo(entries, progress) {
     const restored = [], errors = [];
@@ -8690,6 +9093,11 @@ var CleanupHistory = class {
         try {
           const entry = this.read(selected.id);
           if (entry.state !== "moved" || JSON.stringify(entry) !== JSON.stringify(selected)) throw new Error("Record changed. Reopen history.");
+          if (entry.notesOnly) {
+            await editNotes(this.host, entry.patches, true, signal, () => this.write({ ...entry, state: "restored" }));
+            restored.push(entry.path);
+            continue;
+          }
           const outside = entry.git === "Ignored" || entry.git === "Untracked";
           if (outside && await this.host.ignoredPath(entry.path) !== (entry.git === "Ignored")) {
             throw new Error("Git ignore rules changed.");
@@ -8703,23 +9111,27 @@ var CleanupHistory = class {
           const target = this.host.checkedPath(entry.path);
           const trash = this.host.checkedPath(entry.trash);
           if (stat(target) || this.host.app.vault.getAbstractFileByPath(entry.path)) throw new Error("Original path occupied.");
-          let dir = this.host.root;
-          for (const part of entry.path.split("/").slice(0, -1)) {
-            dir = path2.join(dir, part);
-            if (!stat(dir)?.isDirectory() || stat(path2.join(dir, ".git"))) throw new Error("Missing or nested repository folder.");
-          }
           const state = git(entry.path);
           if (state !== (outside ? "Untracked" : entry.git) && !(entry.git === "Tracked" && state === "Modified")) throw new Error("Git status changed.");
-          verifyTarget(trash, snapshot);
-          if (stat(trash).nlink !== 1) throw new Error("Unsafe trash copy.");
-          fs4.linkSync(trash, target);
-          for (const name2 of [entry.path, entry.trash]) {
-            const info = stat(this.host.checkedPath(name2));
-            if (!info?.isFile() || info.dev !== snapshot.dev || info.ino !== snapshot.ino || info.nlink !== 2) {
-              throw new Error("Concurrent change. Inspect both copies.");
+          const restoreFile = async () => {
+            this.host.checkReady();
+            if (signal.aborted || this.host.checkedPath(entry.trash) !== trash || this.host.checkedPath(entry.path) !== target || git(entry.path) !== state || this.host.app.vault.getAbstractFileByPath(entry.path))
+              throw new Error("Restore target changed.");
+            verifyTarget(trash, snapshot);
+            if (stat(trash).nlink !== 1) throw new Error("Unsafe trash copy.");
+            ensureRestoreParents(this.host, entry.path);
+            fs6.linkSync(trash, target);
+            for (const name2 of [entry.path, entry.trash]) {
+              const info = stat(this.host.checkedPath(name2));
+              if (!info?.isFile() || info.dev !== snapshot.dev || info.ino !== snapshot.ino || info.nlink !== 2) {
+                throw new Error("Concurrent change. Inspect both copies.");
+              }
             }
-          }
-          fs4.unlinkSync(trash);
+            fs6.unlinkSync(trash);
+          };
+          if (entry.patches) await editNotes(this.host, entry.patches, true, signal, restoreFile);
+          else await restoreFile();
+          this.prune(entry.trash);
           restored.push(entry.path);
           await this.write({ ...entry, state: "restored" });
         } catch (e) {
@@ -8733,8 +9145,8 @@ var CleanupHistory = class {
 };
 
 // src/attachments/AttachmentScanner.ts
-var fs5 = require("fs");
-var path3 = require("path");
+var fs7 = require("fs");
+var path5 = require("path");
 var source = /\.(md|markdown|canvas|excalidraw)$/i;
 var day = 864e5;
 function checkCancelled(signal) {
@@ -8743,7 +9155,20 @@ function checkCancelled(signal) {
 var AttachmentScanner = class {
   constructor(host) {
     this.host = host;
+    this.folders = [];
     this.history = new CleanupHistory(host);
+  }
+  emptyFolders() {
+    return folderPlan(this.folders);
+  }
+  async cleanFolders(selection, progress) {
+    const known = new Set(this.emptyFolders());
+    if (!selection.length || selection.some((folder) => !known.has(folder))) throw new Error("Rescan empty folders.");
+    let result = { removed: [], skipped: [] };
+    await this.host.batch.run([0], async (_, signal) => {
+      result = await removeFolders(this.host, selection, signal, progress);
+    });
+    return result;
   }
   brokenLinks() {
     const { metadataCache, vault } = this.host.app;
@@ -8768,7 +9193,7 @@ var AttachmentScanner = class {
   checkRevision(revision) {
     if (this.host.revision() !== revision) throw new Error("Vault changed. Save your work and rescan.");
   }
-  async inspect(signal, progress) {
+  async inspect(signal, progress, project) {
     const { app, root } = this.host;
     const { vault, metadataCache } = app;
     this.host.checkReady();
@@ -8780,6 +9205,8 @@ var AttachmentScanner = class {
     const sources = /* @__PURE__ */ new Map();
     const directories = /* @__PURE__ */ new Map();
     const rows = [];
+    const folders = [];
+    const scope = attachmentRoot(this.host);
     progress("Checking files and Git status\u2026");
     const git = await this.host.gitStates();
     const open = /* @__PURE__ */ new Set();
@@ -8792,12 +9219,15 @@ var AttachmentScanner = class {
       checkCancelled(signal);
       const { folder, nested } = pending.pop();
       const absolute = folder ? this.host.checkedPath(folder) : root;
-      const info = await fs5.promises.lstat(absolute);
+      const info = await fs7.promises.lstat(absolute);
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Unsafe directory: " + folder);
       directories.set(absolute, fingerprint(info));
-      const entries = await fs5.promises.readdir(absolute, { withFileTypes: true });
+      const entries = await fs7.promises.readdir(absolute, { withFileTypes: true });
       contents.set(absolute.normalize("NFC"), new Set(entries.map((e) => e.name.normalize("NFC")).filter((n) => n !== ".trash")));
       const inRepo = nested || !!folder && entries.some((e) => e.name === ".git");
+      if (!inRepo && folder.startsWith(scope + "/") && visiblePath(this.host, folder)) {
+        folders.push({ path: folder, identity: folderIdentity(info), children: entries.map((entry) => entry.name) });
+      }
       for (const entry of entries) {
         checkCancelled(signal);
         const name2 = entry.name;
@@ -8812,7 +9242,7 @@ var AttachmentScanner = class {
         if (!source.test(name2) && !attachmentPattern.test(name2)) continue;
         const file = files.get(relative2.normalize("NFC"));
         if (!file || !entry.isFile()) throw new Error("Waiting for Vault indexing: " + relative2);
-        const stat2 = await fs5.promises.lstat(this.host.checkedPath(file.path));
+        const stat2 = await fs7.promises.lstat(this.host.checkedPath(file.path));
         if (!stat2.isFile()) throw new Error("Unsafe file: " + relative2);
         if (source.test(name2)) {
           sources.set(file.path, fingerprint(stat2));
@@ -8838,13 +9268,14 @@ var AttachmentScanner = class {
       if (index++ % 20 === 0) progress(`Checking references \xB7 ${index} / ${sources.size}`);
       const file = files.get(name2.normalize("NFC"));
       const absolute = this.host.checkedPath(name2);
-      const handle = await fs5.promises.open(absolute, fs5.constants.O_RDONLY | (fs5.constants.O_NOFOLLOW || 0));
+      const handle = await fs7.promises.open(absolute, fs7.constants.O_RDONLY | (fs7.constants.O_NOFOLLOW || 0));
       try {
         if (fingerprint(await handle.stat()) !== stamp) throw new Error("Source changed: " + name2);
         const bytes = await handle.readFile();
         const text = bytes.toString("utf8");
         if (text.includes("\0") || text.includes("\uFFFD") && !bytes.equals(require("buffer").Buffer.from(text))) throw new Error("Cannot verify source encoding: " + name2);
-        refs.add(file, text);
+        const proposed = project ? project(file, text) : text;
+        refs.add(file, proposed, proposed !== text);
       } finally {
         await handle.close();
       }
@@ -8855,8 +9286,8 @@ var AttachmentScanner = class {
     }
     rows.sort((a, b) => b.size - a.size || a.path.localeCompare(b.path));
     const sourceFiles = /* @__PURE__ */ new Map();
-    for (const [name2, stamp] of sources) sourceFiles.set(path3.join(root, name2), stamp);
-    const inventory = { rows, sourceFiles, directories, contents, revision, git };
+    for (const [name2, stamp] of sources) sourceFiles.set(path5.join(root, name2), stamp);
+    const inventory = { folders, rows, sourceFiles, directories, contents, revision, git };
     await this.verify(inventory, signal);
     return inventory;
   }
@@ -8867,7 +9298,7 @@ var AttachmentScanner = class {
     let start = Date.now(), count = 0;
     for (const group of [inventory.directories, inventory.sourceFiles]) {
       for (const [absolute, stamp] of group) {
-        if (fingerprint(fs5.lstatSync(absolute)) !== stamp) {
+        if (fingerprint(fs7.lstatSync(absolute)) !== stamp) {
           throw new Error("Files changed during the check. Rescan before continuing.");
         }
         if (++count % 64 === 0 && Date.now() - start >= 6) {
@@ -8882,18 +9313,70 @@ var AttachmentScanner = class {
     this.host.checkReady();
     checkCancelled(signal);
   }
-  async scan(progress) {
+  async scan(progress, project) {
     let rows = [];
     const result = await this.host.batch.run([0], async (_, signal) => {
-      rows = (await this.inspect(signal, progress)).rows;
+      const inventory = await this.inspect(signal, progress, project);
+      rows = inventory.rows;
+      this.folders = inventory.folders;
     });
     if (result.cancelled) throw new Error("Scan cancelled.");
     return rows;
   }
+  // Projection is only used to populate the dialog. Rebuild from real files
+  // and the live metadata index after saving edits, before any image moves.
+  async moveImage(row, record, signal) {
+    for (let attempt = 0; ; attempt++) {
+      const inventory = await this.inspect(signal, () => {
+      });
+      const current = inventory.rows.find((r) => r.path === row.path);
+      if (!current || current.stamp !== row.stamp || current.file !== row.file || inventory.git(row.path) !== row.git)
+        throw new Error("Image changed. Review again.");
+      if (current.category !== "Orphaned") {
+        if (attempt >= 2) throw new Error("Image is still referenced or protected. Try removing only the reference.");
+        await new Promise((resolve) => window.setTimeout(resolve, 150));
+        continue;
+      }
+      const stat2 = fs7.lstatSync(this.host.checkedPath(row.path));
+      if (signal.aborted || !stat2.isFile() || fingerprint(stat2) !== row.stamp || this.host.app.vault.getAbstractFileByPath(row.path) !== row.file) throw new Error("Image changed.");
+      this.history.transfer(record);
+      this.folders = inventory.folders;
+      return;
+    }
+  }
+  async pruneImageFolders(name2, signal) {
+    return removeFolders(this.host, folderPlan(this.folders, [name2]), signal, () => {
+    });
+  }
+  async review(selection, progress) {
+    const rows = await this.scan(progress);
+    const fresh = new Map(rows.map((row) => [row.path, row]));
+    const ready = [], skipped = [];
+    const duplicates = /* @__PURE__ */ new Set();
+    const flat = /* @__PURE__ */ new Set();
+    this.host.checkedPath(".trash/vault-version-control/check");
+    for (const row of selection) {
+      const next = fresh.get(row.path);
+      if (!next || next.category !== "Orphaned" || next.file !== row.file || next.stamp !== row.stamp || next.git !== row.git) {
+        skipped.push(row.path + " \xB7 Changed or no longer orphaned");
+        continue;
+      }
+      if (/[\\:\0]/.test(row.path)) {
+        skipped.push(row.path + " \xB7 Unsupported path");
+        continue;
+      }
+      const base = path5.basename(row.path);
+      if (flat.has(base) || fs7.existsSync(this.host.checkedPath(".trash/" + base))) duplicates.add(row.path);
+      flat.add(base);
+      ready.push(next);
+    }
+    return { ready, skipped, duplicates, folders: folderPlan(this.folders, ready.map((row) => row.path)) };
+  }
   async clean(selection, progress) {
-    const moved = [];
+    const moved = [], issues = [];
+    let cleanup = { removed: [], skipped: [] };
     if (!selection.length || selection.some((row) => row.category !== "Orphaned") || new Set(selection.map((row) => row.path)).size !== selection.length) throw new Error("Select orphaned attachments first.");
-    const { app, root } = this.host;
+    const { app } = this.host;
     try {
       const batch = await this.host.batch.run([0], async (_, signal) => {
         this.host.checkReady();
@@ -8906,45 +9389,56 @@ var AttachmentScanner = class {
             throw new Error("Selection changed. Rescan before moving " + row.path);
           }
         }
-        for (const row of selection) {
-          progress(`Checking ${moved.length + 1} / ${selection.length} \xB7 ${row.path}`);
+        for (const [i, row] of selection.entries()) {
+          progress(`${i + 1} / ${selection.length} \xB7 ${moved.length} moved \xB7 ${issues.length} skipped \xB7 ${row.path}`);
           checkCancelled(signal);
-          const record = await this.history.prepare(batchId, row);
-          checkCancelled(signal);
-          await this.history.begin(record);
+          let record;
+          try {
+            record = await this.history.prepare(batchId, row);
+            checkCancelled(signal);
+            await this.history.begin(record);
+          } catch (e) {
+            if (!["EACCES", "EPERM", "ENAMETOOLONG", "ENOENT"].includes(e.code) || e.path?.includes("cleanup-history")) throw e;
+            issues.push(row.path + " \xB7 " + e.message);
+            continue;
+          }
           await this.verify(inventory, signal);
           if (inventory.git(row.path) !== row.git) throw new Error("Git status changed. Rescan.");
           const absolute = this.host.checkedPath(row.path);
           app.workspace.iterateAllLeaves((leaf) => {
             if (leaf.view?.file?.path === row.path) throw new Error("Attachment is open: " + row.path);
           });
-          const stat2 = fs5.lstatSync(absolute);
+          const stat2 = fs7.lstatSync(absolute);
           if (!stat2.isFile() || fingerprint(stat2) !== row.stamp || row.file.path !== row.path || app.vault.getAbstractFileByPath(row.path) !== row.file) throw new Error("Attachment changed: " + row.path);
-          this.history.checkTrash(row.path);
-          await app.vault.trash(row.file, false);
+          try {
+            this.history.transfer(record);
+          } catch (e) {
+            if (e.syscall !== "link" || !["EEXIST", "EACCES", "EPERM", "EXDEV", "EMLINK"].includes(e.code)) throw e;
+            await this.history.discardPending(record);
+            issues.push(row.path + " \xB7 " + e.message);
+            continue;
+          }
           moved.push(row.path);
           await this.history.finish(record);
-          const parent = path3.dirname(absolute);
+          const parent = path5.dirname(absolute);
           const original = inventory.contents.get(parent.normalize("NFC"));
           if (!original) throw new Error("Attachment directory changed. Rescan.");
-          original.delete(path3.basename(absolute).normalize("NFC"));
-          for (const dir of /* @__PURE__ */ new Set([root, parent])) {
-            const expected = inventory.contents.get(dir.normalize("NFC"));
-            const stat3 = fs5.lstatSync(dir);
-            if (!stat3.isDirectory() || stat3.isSymbolicLink()) throw new Error("Unsafe directory after move.");
-            const names = fs5.readdirSync(dir).filter((n) => n !== ".trash");
-            if (names.length !== expected.size || names.some((n) => !expected.has(n.normalize("NFC")))) {
-              throw new Error("Directory changed during cleanup. Rescan.");
-            }
-            const originalPath = inventory.directories.has(dir) ? dir : [...inventory.directories.keys()].find((p) => p.normalize("NFC") === dir.normalize("NFC"));
-            if (!originalPath) throw new Error("Directory changed. Rescan.");
-            inventory.directories.set(originalPath, fingerprint(stat3));
+          original.delete(path5.basename(absolute).normalize("NFC"));
+          const parentStat = fs7.lstatSync(parent);
+          if (!parentStat.isDirectory() || parentStat.isSymbolicLink()) throw new Error("Unsafe directory after move.");
+          const names = fs7.readdirSync(parent).filter((n) => n !== ".trash");
+          if (names.length !== original.size || names.some((n) => !original.has(n.normalize("NFC")))) {
+            throw new Error("Directory changed during cleanup. Rescan.");
           }
+          const originalPath = inventory.directories.has(parent) ? parent : [...inventory.directories.keys()].find((p) => p.normalize("NFC") === parent.normalize("NFC"));
+          if (!originalPath) throw new Error("Directory changed. Rescan.");
+          inventory.directories.set(originalPath, fingerprint(parentStat));
         }
+        cleanup = await removeFolders(this.host, folderPlan(inventory.folders, moved), signal, progress);
       });
-      return { moved, error: batch.cancelled ? "Cancelled." : "" };
+      return { moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: batch.cancelled ? "Cancelled." : "" };
     } catch (e) {
-      return { moved, error: e.message || String(e) };
+      return { moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: e.message || String(e) };
     }
   }
 };
@@ -8963,6 +9457,12 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     this.rows = [];
     this.closed = false;
     this.running = false;
+    this.localState = { page: 0, query: "" };
+    this.directory = "";
+    this.extension = "";
+    this.order = "";
+    this.trashView = 0;
+    this.folderSelection = /* @__PURE__ */ new Set();
     this.category = "Orphaned";
     this.scanner = new AttachmentScanner(host);
   }
@@ -8973,6 +9473,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
   }
   onClose() {
     this.closed = true;
+    this.trashView++;
     this.remote?.dispose();
     if (this.running) this.host.batch.cancel();
     this.dismissed?.();
@@ -8984,6 +9485,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     return root;
   }
   section(current) {
+    this.trashView++;
     const root = this.header("Attachment Management");
     const nav = el(root, "nav", "vvc-attachment-nav");
     nav.setAttribute("aria-label", "Attachment sections");
@@ -8991,13 +9493,14 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       "Local files": () => void this.scan(),
       "Remote attachments": () => this.showRemote(),
       "Broken links": () => this.broken(),
-      "Cleanup history": () => this.history()
+      "Trash": () => this.history()
     };
     for (const [name2, go] of Object.entries(sections)) {
       const button = action(nav, name2, () => {
         if (this.closed || this.running || this.host.batch.active || current === name2) return;
         this.remote?.dispose();
         this.remote = void 0;
+        this.folderSelection.clear();
         this.selected.clear();
         this.rows = [];
         go();
@@ -9039,14 +9542,33 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
   }
   busy(title) {
     this.running = true;
-    return taskProgress(this.header(title), this.host.batch);
+    const root = this.header(title);
+    const meter = el(root, "progress", "vvc-bulk-progress");
+    meter.setAttribute("aria-label", title);
+    const update = taskProgress(root, this.host.batch);
+    return (message) => {
+      const counts = /(\d+) \/ (\d+)/.exec(message);
+      if (counts) {
+        meter.max = Number(counts[2]);
+        meter.value = Number(counts[1]);
+      }
+      update(message);
+    };
   }
-  async scan() {
+  async scan(retry) {
     if (this.running || this.closed) return;
+    this.folderSelection.clear();
     this.selected.clear();
+    this.localState = { page: 0, query: "" };
+    this.directory = this.extension = this.order = "";
     this.rows = [];
     try {
       this.rows = await this.scanner.scan(this.busy("Scanning attachments"));
+      if (retry) {
+        this.category = "Orphaned";
+        for (const row of this.rows) if (retry.has(row.path) && row.category === "Orphaned") this.selected.add(row);
+        new import_obsidian3.Notice(`${this.selected.size} of ${retry.size} remaining files still eligible. Review before moving.`);
+      }
       if (!this.closed) this.preview();
     } catch (e) {
       if (this.closed) return;
@@ -9065,37 +9587,165 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     el(summary, "span", "", `Entire vault \xB7 ${quantity(this.rows.length, "attachment")} \xB7 ${total(orphans)} orphaned`);
     action(summary, "Rescan", () => void this.scan());
     const tabs = el(root, "div", "vvc-attachment-tabs");
-    for (const category of ["Orphaned", "Referenced", "Protected", "Uncertain"]) {
-      const count = this.rows.filter((r) => r.category === category).length;
+    const folders = this.scanner.emptyFolders();
+    for (const category of ["Orphaned", "Referenced", "Protected", "Uncertain", "Empty folders"]) {
+      const count = category === "Empty folders" ? folders.length : this.rows.filter((r) => r.category === category).length;
       const button = action(tabs, category + " \xB7 " + count, () => {
+        if (this.category === category) return;
+        this.localState = { page: 0, query: "" };
+        this.directory = this.extension = "";
+        this.folderSelection.clear();
+        this.selected.clear();
         this.category = category;
         this.preview();
       });
       button.setAttribute("aria-pressed", String(category === this.category));
     }
+    if (this.category === "Empty folders") {
+      this.folderList(root, folders);
+      return;
+    }
+    const selectable = this.category === "Orphaned";
+    let rows = this.rows.filter((r) => r.category === this.category);
+    if (selectable) {
+      const filters = el(root, "div", "vvc-attachment-bar vvc-bulk-filters");
+      const filter = (label, key2, values) => {
+        const input = el(filters, "select", "dropdown");
+        input.setAttribute("aria-label", label);
+        el(input, "option", "", label).value = "";
+        for (const value of values) el(input, "option", "", value).value = value;
+        input.value = this[key2];
+        input.addEventListener("change", () => {
+          this[key2] = input.value;
+          this.localState.page = 0;
+          this.preview();
+        });
+      };
+      const directory = (row) => row.path.slice(0, row.path.lastIndexOf("/") + 1) || "/";
+      const extension = (row) => row.path.split(".").pop().toLowerCase();
+      filter("All folders", "directory", [...new Set(rows.map(directory))].sort());
+      filter("All types", "extension", [...new Set(rows.map(extension))].sort());
+      filter("Largest first", "order", ["Smallest first", "Path A\u2013Z"]);
+      rows = rows.filter((r) => (!this.directory || directory(r) === this.directory) && (!this.extension || extension(r) === this.extension));
+      if (this.order === "Smallest first") rows.reverse();
+      if (this.order === "Path A\u2013Z") rows.sort((a, b) => a.path.localeCompare(b.path));
+    }
+    let page = [];
+    let status, review;
     const update = () => {
-      status.textContent = `${this.selected.size} selected \xB7 ${total([...this.selected])}`;
+      if (!status) return;
+      const hidden = this.selected.size - page.filter((r) => this.selected.has(r)).length;
+      status.textContent = `${this.selected.size} selected \xB7 ${total([...this.selected])}` + (hidden ? ` \xB7 ${hidden} off page` : "");
       review.disabled = !this.selected.size;
     };
-    const draw = pagedList(root, this.rows.filter((r) => r.category === this.category), {
+    const select = (items) => items.forEach((row) => this.selected.add(row));
+    const draw = pagedList(root, rows, {
       placeholder: "Filter by path",
+      state: this.localState,
       matches: (row, q) => row.path.toLowerCase().includes(q),
       render: (list, row) => this.row(list, row, update),
-      select: this.category === "Orphaned" ? (page) => {
-        page.forEach((r) => this.selected.add(r));
+      select: selectable ? select : void 0,
+      selectAll: selectable ? select : void 0,
+      visible: (items) => {
+        page = items;
         update();
-      } : void 0,
+      },
       empty: "No attachments in this category."
     });
+    if (!selectable) return;
     const footer = el(root, "div", "vvc-attachment-bar");
-    const status = el(footer, "span");
+    status = el(footer, "span");
     status.setAttribute("role", "status");
     action(footer, "Clear selection", () => {
+      this.folderSelection.clear();
       this.selected.clear();
       draw();
     });
-    const review = action(footer, "Review selection", () => this.confirmSelection(), "mod-cta");
+    review = action(footer, "Review selection", () => void this.confirmSelection(), "mod-cta");
     update();
+  }
+  folderList(root, folders) {
+    const selected = this.folderSelection;
+    const select = (items) => items.forEach((item) => selected.add(item));
+    el(root, "p", "vvc-modal-copy", `Only empty folders under ${attachmentRoot(this.host)}/. Parents are removed only if all their contents are removed first.`);
+    let status, review;
+    let visible = [];
+    const update = () => {
+      if (!status) return;
+      const hidden = selected.size - visible.filter((item) => selected.has(item)).length;
+      status.textContent = selected.size + " selected" + (hidden ? " \xB7 " + hidden + " off page" : "");
+      review.disabled = !selected.size;
+    };
+    const draw = pagedList(root, folders, {
+      state: this.localState,
+      placeholder: "Filter by folder path",
+      matches: (item, q) => item.path.toLowerCase().includes(q),
+      empty: "No empty attachment folders.",
+      visible: (page) => {
+        visible = page;
+        update();
+      },
+      select,
+      selectAll: select,
+      render: (list, item) => {
+        const row = el(list, "label", "vvc-attachment-row");
+        const box = el(row, "input");
+        box.type = "checkbox";
+        box.checked = selected.has(item);
+        box.addEventListener("change", () => {
+          if (box.checked) selected.add(item);
+          else selected.delete(item);
+          update();
+        });
+        el(row, "span", "vvc-attachment-path", item.path + "/");
+        if (item.children.length) el(row, "small", "vvc-attachment-state", "Empty subfolders");
+      }
+    });
+    const footer = el(root, "div", "vvc-attachment-bar");
+    status = el(footer, "span");
+    status.setAttribute("role", "status");
+    action(footer, "Clear selection", () => {
+      selected.clear();
+      draw();
+    });
+    review = action(footer, "Review folders", () => this.reviewFolders([...selected]), "mod-cta");
+    update();
+  }
+  reviewFolders(items) {
+    if (!items.length) return;
+    const root = this.header("Remove " + quantity(items.length, "empty folder") + "?");
+    el(root, "p", "vvc-modal-copy", "Only selected folders that are still empty will be removed. No files will be deleted. Empty folders are not saved in Trash.");
+    pagedList(root, items, { empty: "", render: (list, item) => {
+      el(list, "div", "vvc-attachment-row", item.path + "/");
+    } });
+    const footer = el(root, "div", "vvc-modal-actions");
+    action(footer, "Back", () => this.preview());
+    action(footer, "Remove empty folders", () => void this.removeEmpty(items), "mod-warning");
+  }
+  async removeEmpty(items) {
+    if (this.closed || this.running) return;
+    try {
+      const { removed, skipped } = await this.scanner.cleanFolders(items, this.busy("Checking empty folders"));
+      const title = `Removed ${removed.length} of ${quantity(items.length, "empty folder")}`;
+      if (this.closed) {
+        new import_obsidian3.Notice(title);
+        return;
+      }
+      const root = this.header(title);
+      pagedList(root, [...skipped, ...removed], { empty: "No folders removed.", render: (list, item, i) => {
+        el(list, "div", i < skipped.length ? "vvc-attachment-warning" : "vvc-attachment-row", item);
+      } });
+      const footer = el(root, "div", "vvc-modal-actions");
+      action(footer, "Rescan", () => void this.scan());
+      action(footer, "Done", () => this.close(), "mod-cta");
+    } catch (e) {
+      if (!this.closed) {
+        new import_obsidian3.Notice(problem(e));
+        this.preview();
+      }
+    } finally {
+      this.running = false;
+    }
   }
   row(list, row, update) {
     const selectable = update && row.category === "Orphaned";
@@ -9116,23 +9766,113 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     el(line, "span", "vvc-attachment-size", size(row.size));
     el(line, "span", "vvc-attachment-state", row.git);
   }
-  confirmSelection() {
+  async confirmSelection() {
     const selection = [...this.selected];
-    if (!selection.length) return;
-    const root = this.header("Move selected attachments to trash?");
-    el(root, "p", "vvc-modal-copy", `${quantity(selection.length, "file")} \xB7 ${total(selection)}. References will be checked again. Use Cleanup history to restore verified files from .trash. Original paths and Git status are recorded in the plugin folder. Git history and the index are left unchanged.`);
-    const untracked = selection.filter((r) => r.git !== "Tracked").length;
-    if (untracked) el(root, "p", "vvc-attachment-warning", `Git may have no copy of ${quantity(untracked, "selected file")}. Check ignored and untracked files before continuing.`);
-    el(root, "p", "vvc-modal-copy", "Review plugin-generated or dynamic references that the scan may miss. Keep a backup.");
-    const list = el(root, "div", "vvc-attachment-list");
-    for (const row of selection) this.row(list, row);
+    if (!selection.length || this.running || this.closed) return;
+    try {
+      const { ready, skipped, duplicates, folders } = await this.scanner.review(selection, this.busy("Checking selection"));
+      if (this.closed) return;
+      const root = this.header("Move selected attachments to trash?");
+      el(root, "p", "vvc-modal-copy", `${quantity(selection.length, "file")} \xB7 ${ready.length} ready (${total(ready)}) \xB7 ${skipped.length} skipped`);
+      el(root, "p", "vvc-modal-copy", "References will be checked again. Paths are preserved in a separate batch in .trash. Restore from Trash. Moving files does not free disk space.");
+      el(root, "p", "vvc-modal-copy", `Newly empty attachment folders are removed automatically (estimated: ${folders.length}). Restoring files recreates missing subfolders.`);
+      if (duplicates.size) el(root, "p", "vvc-modal-copy", `${duplicates.size} name collisions \xB7 Existing trash copies will be kept.`);
+      const untracked = ready.filter((r) => r.git !== "Tracked").length;
+      if (untracked) el(root, "p", "vvc-attachment-warning", `Git may have no copy of ${quantity(untracked, "file")}. Check dynamic references and keep a backup.`);
+      pagedList(root, [...skipped, ...ready], {
+        empty: "No eligible attachments.",
+        render: (list, item) => {
+          if (typeof item === "string") el(list, "div", "vvc-attachment-warning", item);
+          else this.row(list, item);
+        }
+      });
+      const footer = el(root, "div", "vvc-modal-actions");
+      action(footer, "Back", () => this.preview());
+      action(footer, "Move to trash", () => void this.move(ready), "mod-warning").disabled = !ready.length;
+    } catch (e) {
+      if (!this.closed) {
+        new import_obsidian3.Notice(problem(e));
+        this.preview();
+      }
+    } finally {
+      this.running = false;
+    }
+  }
+  async storage(bar, view) {
+    try {
+      await new Promise((resolve) => window.setTimeout(resolve, 0));
+      if (this.trashView !== view) return;
+      const data = await this.scanner.history.inventory(() => this.trashView !== view);
+      if (!data || this.trashView !== view) return;
+      const { owned, other, restored, skipped, unreadable } = data;
+      bar.replaceChildren();
+      const group = (label, items, records, button) => {
+        const line = el(bar, "div", "vvc-attachment-bar");
+        el(line, "span", "", `${label} \xB7 ${quantity(items.length, "file")} \xB7 ${total(items)}`);
+        action(line, button, () => this.reviewPurge(items, records, label)).disabled = !items.length && !records.length;
+      };
+      group("Plugin trash" + (restored.some((r) => r.notesOnly && r.state === "moved") ? " \xB7 " + quantity(restored.filter((r) => r.notesOnly && r.state === "moved").length, "reference edit") : ""), owned, restored, "Empty plugin trash\u2026");
+      if (!unreadable) group("Other trash attachments", other, [], "Review other files\u2026");
+      else el(bar, "p", "vvc-attachment-warning", "Other trash unavailable while cleanup records are unreadable.");
+      if (skipped) el(bar, "p", "vvc-attachment-warning", skipped + " unverified or missing copies excluded.");
+    } catch (e) {
+      if (view === this.trashView) bar.textContent = problem(e);
+    }
+  }
+  reviewPurge(items, restored, scope) {
+    this.trashView++;
+    const root = this.header(scope);
+    el(root, "p", "vvc-attachment-warning", items.length ? `Permanently delete ${quantity(items.length, "file")} (${total(items)})? This cannot be undone.` : "Permanently clear recovery records? This cannot be undone.");
+    if (restored.length) {
+      const undoable = restored.filter((r) => r.notesOnly && r.state === "moved").length;
+      el(root, "p", "vvc-modal-copy", `Clear ${restored.length} records without files. Restored files will be kept.`);
+      if (undoable) el(root, "p", "vvc-attachment-warning", `${undoable} image reference edits will no longer be restorable.`);
+    }
+    if (items.some((item) => !item.record)) el(root, "p", "vvc-modal-copy", "These files have no plugin recovery record. Other plugin batches and notes are excluded.");
+    else el(root, "p", "vvc-modal-copy", "Only verified copies and their recovery records will be removed.");
+    pagedList(root, items, {
+      empty: "No remaining attachments.",
+      render: (list, item) => {
+        const row = el(list, "div", "vvc-attachment-row");
+        el(row, "div", "vvc-attachment-path", item.record?.path || item.path);
+        el(row, "span", "vvc-attachment-size", size(item.size));
+      }
+    });
     const footer = el(root, "div", "vvc-modal-actions");
-    action(footer, "Back", () => this.preview());
-    action(footer, "Move to trash", () => void this.move(selection), "mod-warning");
+    action(footer, "Cancel", () => this.history());
+    action(footer, "Permanently delete", () => void this.purge(items, restored), "mod-warning");
+  }
+  async purge(items, restored) {
+    if (this.running || this.closed) return;
+    try {
+      const result = await this.scanner.history.purge(items, restored, this.busy("Verifying trash"));
+      const message = `Deleted ${result.removed} of ${items.length} files \xB7 ${size(result.bytes)} \xB7 ${result.cleared} records cleared`;
+      if (this.closed) {
+        new import_obsidian3.Notice(message);
+        return;
+      }
+      const root = this.header(message);
+      if (result.errors.length) pagedList(root, result.errors, {
+        empty: "",
+        render: (list, error) => {
+          el(list, "div", "vvc-attachment-warning", error);
+        }
+      });
+      action(root, "Back to Trash", () => this.history());
+    } catch (e) {
+      if (!this.closed) {
+        new import_obsidian3.Notice(problem(e));
+        this.history();
+      }
+    } finally {
+      this.running = false;
+    }
   }
   history() {
-    const root = this.section("Cleanup history");
+    const root = this.section("Trash");
     try {
+      const storage = el(root, "div", "vvc-trash-storage", "Checking trash usage\u2026");
+      void this.storage(storage, this.trashView);
       const { keys, invalid } = this.scanner.history.index();
       if (invalid) el(root, "p", "vvc-attachment-warning", `${quantity(invalid, "invalid record")} skipped.`);
       const groups = /* @__PURE__ */ new Map();
@@ -9149,6 +9889,26 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
             const entries = groups.get(key2.batch);
             const bar = el(list, "div", "vvc-attachment-bar");
             el(bar, "strong", "", new Date(entries[0].time).toLocaleString());
+            el(bar, "span", "", quantity(entries.length, "record"));
+            action(bar, "Delete batch\u2026", () => {
+              const result = this.scanner.history.load(entries);
+              if (result.invalid) {
+                new import_obsidian3.Notice("Batch changed. Reopen Trash.");
+                return;
+              }
+              const items = result.records.filter((r) => r.state === "moved" && !r.notesOnly).map((record) => ({
+                path: record.trash,
+                size: record.size,
+                stamp: record.stamp,
+                record
+              }));
+              const restored = result.records.filter((r) => r.state === "restored" || r.notesOnly && r.state === "moved");
+              if (!items.length && !restored.length) {
+                new import_obsidian3.Notice("No verified records.");
+                return;
+              }
+              this.reviewPurge(items, restored, "Selected batch");
+            });
             if (entries.length > 1) action(bar, "Review batch", () => {
               const result = this.scanner.history.load(entries);
               if (result.invalid) {
@@ -9168,7 +9928,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
           const line = el(list, "div", "vvc-attachment-row");
           const details = el(line, "div", "vvc-attachment-path");
           el(details, "div", "", entry.path);
-          el(details, "small", "", `${size(entry.size)} \xB7 ${entry.git} at cleanup \xB7 ${entry.trash || "Check original path and .trash manually"}`);
+          el(details, "small", "", entry.notesOnly ? "Image reference only" : `${size(entry.size)} \xB7 ${entry.git} at cleanup \xB7 ${entry.trash || "Check original path and .trash manually"}`);
           if (entry.state === "moved") action(line, "Restore", () => this.confirmUndo([entry]));
           else el(line, "span", "vvc-attachment-state", entry.state === "pending" ? "Unverified" : "Restored");
         }
@@ -9180,10 +9940,11 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
   confirmUndo(entries) {
     const root = this.header("Restore from vault trash?");
     el(root, "p", "vvc-modal-copy", "Restore to the original paths. Conflicts and changed trash copies will be skipped. The Git index is left unchanged.");
+    if (entries.some((e) => e.patches)) el(root, "p", "vvc-modal-copy", "Original image references will be restored together. Later note edits block restoration.");
     pagedList(root, entries, {
       empty: "No files to restore.",
       render: (list, entry) => {
-        el(list, "div", "vvc-attachment-row", entry.trash + " \u2192 " + entry.path);
+        el(list, "div", "vvc-attachment-row", entry.notesOnly ? "Image reference \xB7 " + entry.path : entry.trash + " \u2192 " + entry.path);
       }
     });
     const footer = el(root, "div", "vvc-modal-actions");
@@ -9200,11 +9961,11 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
         return;
       }
       const root = this.header(message);
-      const list = el(root, "div", "vvc-attachment-list");
-      for (const error of errors) el(list, "div", "vvc-attachment-warning", error);
-      for (const name2 of restored) el(list, "div", "vvc-attachment-row", name2);
+      pagedList(root, [...errors, ...restored], { empty: "No files restored.", render: (list, name2, i) => {
+        el(list, "div", i < errors.length ? "vvc-attachment-warning" : "vvc-attachment-row", name2);
+      } });
       const footer = el(root, "div", "vvc-modal-actions");
-      action(footer, "Cleanup history", () => this.history());
+      action(footer, "Trash", () => this.history());
       action(footer, "Rescan", () => void this.scan());
     } catch (e) {
       new import_obsidian3.Notice(problem(e));
@@ -9218,7 +9979,7 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
     const progress = this.busy("Rechecking attachments");
     try {
       const result = await this.scanner.clean(selection, progress);
-      const summary = `Moved ${result.moved.length} of ${quantity(selection.length, "file")} to .trash. ${result.error}`;
+      const summary = `Moved ${result.moved.length} of ${selection.length} to .trash \xB7 ${result.issues.length} skipped \xB7 ${result.folders.length} empty folders removed \xB7 ${result.folderIssues.length} folders skipped. ${result.error}`;
       if (this.closed) {
         new import_obsidian3.Notice(summary, 1e4);
         return;
@@ -9226,10 +9987,17 @@ var AttachmentManagerModal = class extends import_obsidian3.Modal {
       const root = this.header(result.error ? "Cleanup stopped" : "Cleanup complete");
       el(root, "p", "vvc-modal-copy", summary);
       const moved = new Set(result.moved);
-      const list = el(root, "div", "vvc-attachment-list");
-      for (const row of selection) el(list, "div", "vvc-attachment-row", (moved.has(row.path) ? "Moved \xB7 " : "Not moved \xB7 ") + row.path);
+      const remaining = new Set(selection.filter((r) => !moved.has(r.path)).map((r) => r.path));
+      const warnings = [...result.issues, ...result.folderIssues];
+      pagedList(root, [...warnings, ...result.moved, ...result.folders.map((dir) => dir + "/")], {
+        empty: "No attachments moved.",
+        render: (list, name2, i) => {
+          el(list, "div", i < warnings.length ? "vvc-attachment-warning" : "vvc-attachment-row", name2);
+        }
+      });
       const footer = el(root, "div", "vvc-modal-actions");
-      action(footer, "Cleanup history", () => this.history());
+      if (remaining.size) action(footer, "Retry remaining (" + remaining.size + ")", () => void this.scan(remaining));
+      action(footer, "Trash", () => this.history());
       action(footer, "Rescan", () => void this.scan());
       action(footer, "Done", () => this.close(), "mod-cta");
     } catch (e) {
@@ -9289,12 +10057,341 @@ var AttachmentBatch = class {
 };
 
 // main.ts
+var import_obsidian5 = require("obsidian");
+
+// src/attachments/ImageMenu.ts
 var import_obsidian4 = require("obsidian");
+
+// src/attachments/ImageCleanup.ts
+function localImage(host, file, target) {
+  if (/^https?:\/\//i.test(target)) return null;
+  let name2 = target.split(/[?#]/)[0];
+  try {
+    name2 = decodeURIComponent(name2);
+  } catch {
+    return null;
+  }
+  const dest = host.app.metadataCache.getFirstLinkpathDest(name2, file.path);
+  return dest && imagePattern.test(dest.path) ? dest : null;
+}
+var ImageCleanup = class {
+  constructor(host) {
+    this.host = host;
+    this.scanner = new AttachmentScanner(host);
+  }
+  async review(hit, progress) {
+    const { file, text, span } = hit;
+    this.host.checkReady();
+    safeNote(this.host, file.path);
+    if (isDrawing(file.path, text) || text !== await this.host.app.vault.read(file) || !imageSpans(text).some((s) => s.from === span.from && s.to === span.to && s.target === span.target))
+      throw new Error("The note changed. Right-click the image again.");
+    const remote = /^https?:\/\//i.test(span.target);
+    const target = localImage(this.host, file, span.target);
+    const only = { name: file.path, text, spans: [span] };
+    const fallback = (reason2) => ({ hit, remote, sources: [only], reason: reason2, count: 1, path: target?.path });
+    if (!target) return fallback(remote ? "Remote image. The server file will not be changed." : "Unresolved image. Only the reference can be removed.");
+    const sources = [];
+    let row;
+    let blocked = false;
+    try {
+      const rows = await this.scanner.scan(progress, (note, content2) => {
+        if (!/\.(md|markdown)$/i.test(note.path) || isDrawing(note.path, content2) || !editablePath(this.host, note.path) || !content2.includes("![") && !/<img\b/i.test(content2)) return content2;
+        const spans = imageSpans(content2).filter((s) => localImage(this.host, note, s.target)?.path === target.path);
+        if (!spans.length) return content2;
+        try {
+          safeNote(this.host, note.path);
+        } catch {
+          blocked = true;
+          return content2;
+        }
+        sources.push({ name: note.path, text: content2, spans });
+        return patchFor(note.path, content2, spans).after;
+      });
+      row = rows.find((r) => r.path === target.path);
+    } catch (e) {
+      if (/cancelled/i.test(e.message)) throw e;
+      return fallback("Full reference check unavailable. " + e.message);
+    }
+    const current = sources.find((s) => s.name === file.path);
+    if (!current || current.text !== text || !current.spans.some((s) => s.from === span.from && s.to === span.to))
+      throw new Error("Cannot verify this reference. Reopen the note.");
+    const reason = blocked || !row ? "Some references cannot be safely changed." : row.category === "Orphaned" ? "" : row.category === "Protected" ? row.reason : "Additional references may remain. Only the clicked reference can be removed.";
+    return { hit, sources, remote, path: target.path, reason, row, count: sources.reduce((n, s) => n + s.spans.length, 0) };
+  }
+  async run(plan, action2) {
+    const { hit, sources, reason, row } = plan;
+    if (action2 !== "one" && reason) throw new Error("Only the clicked reference may be removed.");
+    const move = action2 === "all";
+    if (move && row?.category !== "Orphaned") throw new Error("Image is protected.");
+    const source2 = sources.find((s) => s.name === hit.file.path);
+    if (!source2 || this.host.app.vault.getAbstractFileByPath(source2.name) !== hit.file)
+      throw new Error("The note moved. Review again.");
+    const changes = move ? sources : [source2];
+    const patches = changes.map((s) => patchFor(s.name, s.text, action2 === "one" ? [hit.span] : s.spans).patch);
+    const history = this.scanner.history;
+    await this.host.batch.run([0], async (_, signal) => {
+      this.host.checkReady();
+      if (move && changes.some((s) => {
+        const note = this.host.app.vault.getAbstractFileByPath(s.name);
+        return !note || s.spans.some((span) => localImage(this.host, note, span.target) !== row.file);
+      })) throw new Error("Image target changed. Review again.");
+      const record = move ? await history.prepare(history.start(), row) : await history.beginNotes(patches);
+      if (move) {
+        record.patches = patches;
+        await history.begin(record);
+      }
+      try {
+        await editNotes(this.host, patches, false, signal, async () => {
+          if (!move) return history.finishNotes(record);
+          await this.scanner.moveImage(row, record, signal);
+          try {
+            await history.finish(record);
+          } catch (error) {
+            await history.reverseTransfer(record);
+            throw error;
+          }
+        });
+      } catch (e) {
+        if (!/Rollback incomplete/.test(e.message) && (!move || this.host.app.vault.getAbstractFileByPath(record.path) === row?.file))
+          await history.discardPending(record);
+        throw e;
+      }
+      if (move) {
+        await this.scanner.pruneImageFolders(record.path, signal);
+      }
+    });
+  }
+};
+
+// src/attachments/ImageMenu.ts
+function sourceLine(hit) {
+  return "Line " + hit.text.slice(0, hit.span.from).split("\n").length;
+}
+function imageContext(host, event) {
+  const target = event.target;
+  if (!target?.closest || target.closest(".markdown-embed,.metadata-container,.popover,.modal")) return [];
+  const rendered = target.closest("img,.image-embed,.internal-embed.is-unresolved");
+  const editor = target.closest(".cm-content");
+  if (!rendered && !editor) return [];
+  const view = host.app.workspace.getLeavesOfType("markdown").find((l) => l.view.containerEl.contains(target))?.view;
+  const file = view?.file;
+  if (!(file instanceof import_obsidian4.TFile) || !editablePath(host, file.path)) return [];
+  const text = view.getViewData();
+  if (typeof text !== "string") return [];
+  const cm = view.editor?.cm;
+  const image = rendered?.matches("img") ? rendered : rendered?.querySelector("img");
+  const src = rendered?.closest(".internal-embed")?.getAttribute("src") || image?.getAttribute("src") || (rendered?.matches(".is-unresolved") ? rendered.textContent?.trim() : null);
+  const preview = image?.getAttribute("src") || void 0;
+  const spans = imageSpans(text);
+  let offset = null;
+  if (cm?.dom?.contains(target)) {
+    try {
+      offset = rendered ? cm.posAtDOM(rendered) : cm.posAtCoords({ x: event.clientX, y: event.clientY });
+    } catch {
+    }
+  }
+  const hits = spans.map((span) => ({ file, text, span, image }));
+  const exact = hits.filter((h) => offset != null && h.span.from <= offset && offset < h.span.to);
+  if (!rendered) return exact;
+  const matches = hits.filter(({ span }) => {
+    if (!src) return false;
+    if (span.target === src) return true;
+    const dest = localImage(host, file, span.target);
+    if (!dest) return false;
+    return dest.path === src || dest.path === localImage(host, file, src)?.path || host.app.vault.getResourcePath(dest).split("?")[0] === src.split("?")[0];
+  });
+  if (exact.length === 1 && matches.includes(exact[0])) return exact;
+  if (matches.length > 1 && view.getMode() === "preview") {
+    const visible = Array.from(view.containerEl.querySelectorAll(".markdown-preview-view img")).filter((img) => !img.closest(".markdown-embed") && img.getAttribute("src") === preview);
+    const index = visible.indexOf(image);
+    if (index >= 0 && visible.length === matches.length) return [matches[index]];
+  }
+  return matches;
+}
+var ImageCleanupModal = class extends import_obsidian4.Modal {
+  constructor(host, hits) {
+    super(host.app);
+    this.host = host;
+    this.hits = hits;
+    this.closed = false;
+    this.working = false;
+    this.service = new ImageCleanup(host);
+  }
+  onOpen() {
+    this.modalEl.classList.add("vvc-image-cleanup");
+    if (this.hits.length === 1) void this.review(this.hits[0]);
+    else {
+      this.setTitle("Choose the image occurrence");
+      el(this.contentEl, "p", "vvc-modal-copy", "This image appears more than once. Verify the position before cleaning up.");
+      const list = el(this.contentEl, "div", "vvc-attachment-list");
+      for (const hit of this.hits) {
+        const column = hit.span.from - hit.text.lastIndexOf("\n", hit.span.from - 1);
+        action(list, sourceLine(hit) + " \xB7 Column " + column, () => void this.review(hit));
+      }
+    }
+  }
+  onClose() {
+    this.closed = true;
+    if (this.working) this.host.batch.cancel();
+  }
+  async review(hit) {
+    if (this.working || this.closed || this.host.batch.active) return;
+    this.working = true;
+    this.setTitle("Checking image references");
+    this.contentEl.replaceChildren();
+    try {
+      const plan = await this.service.review(hit, taskProgress(this.contentEl, this.host.batch));
+      if (!this.closed) this.showPlan(plan);
+    } catch (e) {
+      new import_obsidian4.Notice(problem(e), 9e3);
+      this.close();
+    } finally {
+      this.working = false;
+    }
+  }
+  showPlan(plan) {
+    const { hit, reason, remote, path: path7, row, sources, count } = plan;
+    const root = this.contentEl;
+    root.replaceChildren();
+    this.setTitle("Clean up image");
+    const dest = localImage(this.host, hit.file, hit.span.target);
+    if (dest) {
+      const img = el(root, "img", "vvc-clean-image-preview");
+      img.alt = "Image preview";
+      img.referrerPolicy = "no-referrer";
+      img.src = this.host.app.vault.getResourcePath(dest);
+    } else if (remote && hit.image?.naturalWidth) {
+      const canvas = el(root, "canvas", "vvc-clean-image-preview");
+      const ratio = Math.min(1, 800 / hit.image.naturalWidth, 500 / hit.image.naturalHeight);
+      canvas.width = Math.max(1, Math.round(hit.image.naturalWidth * ratio));
+      canvas.height = Math.max(1, Math.round(hit.image.naturalHeight * ratio));
+      canvas.getContext("2d")?.drawImage(hit.image, 0, 0, canvas.width, canvas.height);
+    }
+    const name2 = remote ? hit.span.target.split(/[?#]/)[0].replace(/\/\/[^/]*@/, "//") : path7 || hit.span.target;
+    el(root, "div", "vvc-attachment-path", name2);
+    el(root, "p", "vvc-modal-copy", (row ? size(row.size) + " \xB7 " : "") + sourceLine(hit) + " \xB7 " + quantity(count, "image reference") + " in " + quantity(sources.length, "note"));
+    if (sources.length > 1) {
+      const list = el(root, "div", "vvc-attachment-list");
+      for (const source2 of sources) el(list, "div", "vvc-attachment-row", source2.name + " \xB7 " + source2.spans.length);
+    }
+    if (reason) el(root, "p", "vvc-attachment-warning", reason);
+    if (row && !reason && (row.git === "Ignored" || row.git === "Untracked"))
+      el(root, "p", "vvc-attachment-warning", "Git may have no copy of this image.");
+    const here = sources.find((s) => s.name === hit.file.path);
+    let selected = !reason && count === 1 ? "all" : "one";
+    const buttonText = () => selected === "all" ? count > 1 ? "Review all\u2026" : "Move to trash" : selected === "note" ? "Remove references" : "Remove reference";
+    const choice = (value, label) => {
+      const line = el(root, "label", "vvc-attachment-row");
+      const input = el(line, "input");
+      input.type = "radio";
+      input.name = "vvc-image-action";
+      input.checked = selected === value;
+      input.addEventListener("change", () => {
+        if (input.checked) {
+          selected = value;
+          submit.textContent = buttonText();
+        }
+      });
+      el(line, "span", "", label);
+    };
+    choice("one", "Remove only this reference");
+    if (!reason && here.spans.length > 1) choice("note", "Remove all references in this note and keep the image");
+    if (!reason) choice("all", count === 1 ? "Remove reference and move image to trash" : "Remove all image references and move image to trash");
+    el(root, "p", "vvc-modal-copy", "Restore from Attachment Management \u2192 Trash before making further edits to the affected notes.");
+    const bar = el(root, "div", "vvc-modal-actions");
+    action(bar, "Cancel", () => this.close());
+    const submit = action(bar, buttonText(), () => {
+      if (selected === "all" && count > 1) {
+        root.replaceChildren();
+        this.setTitle("Remove all image references?");
+        el(root, "p", "vvc-attachment-warning", `Remove ${count} references across ${quantity(sources.length, "note")} and move ${name2} to trash?`);
+        const list = el(root, "div", "vvc-attachment-list");
+        for (const source2 of sources) el(list, "div", "vvc-attachment-row", source2.name + " \xB7 " + source2.spans.length);
+        const footer = el(root, "div", "vvc-modal-actions");
+        action(footer, "Back", () => this.showPlan(plan));
+        action(footer, "Remove all and move to trash", () => void this.run(plan, "all"), "mod-warning");
+      } else void this.run(plan, selected);
+    }, "mod-cta");
+  }
+  async run(plan, choice) {
+    if (this.closed || this.working || this.host.batch.active) return;
+    this.working = true;
+    this.setTitle("Updating image references");
+    this.contentEl.replaceChildren();
+    try {
+      await this.service.run(plan, choice);
+      new import_obsidian4.Notice((choice === "all" ? "Image moved to trash." : "Image reference removed.") + " Restore from Attachment Management \u2192 Trash.");
+    } catch (e) {
+      new import_obsidian4.Notice(problem(e), 1e4);
+    } finally {
+      this.working = false;
+      this.close();
+    }
+  }
+};
+function registerImageMenu(plugin, getHost) {
+  let pending = [];
+  const add = (menu) => {
+    if (!pending.length) return;
+    const hits = pending;
+    pending = [];
+    menu.addItem((item) => item.setTitle("Clean up image\u2026").setIcon("image-minus").onClick(() => {
+      const host = getHost();
+      if (host.batch.active) {
+        new import_obsidian4.Notice("An attachment task is already running.");
+        return;
+      }
+      new ImageCleanupModal(host, hits).open();
+    }));
+  };
+  const workspace = plugin.app.workspace;
+  plugin.registerEvent(workspace.on("editor-menu", add));
+  plugin.registerEvent(workspace.on("file-menu", add));
+  plugin.registerEvent(workspace.on("url-menu", add));
+  plugin.registerDomEvent(window, "contextmenu", (event) => {
+    pending = [];
+    if (event.shiftKey) return;
+    const host = getHost();
+    let hits;
+    try {
+      hits = imageContext(host, event);
+    } catch {
+      return;
+    }
+    if (!hits.length) return;
+    pending = hits;
+    if (event.target.closest("img,.image-embed,.internal-embed.is-unresolved")) {
+      event.preventDefault();
+      event.stopPropagation();
+      const menu = new import_obsidian4.Menu();
+      add(menu);
+      const { file, span } = hits[0];
+      const dest = localImage(host, file, span.target);
+      if (dest) {
+        menu.addSeparator();
+        workspace.handleLinkContextMenu(menu, dest.path, file.path);
+      } else if (/^https?:\/\//i.test(span.target)) {
+        menu.addSeparator();
+        workspace.trigger("url-menu", menu, span.target);
+      }
+      menu.showAtMouseEvent(event);
+      return;
+    }
+    window.setTimeout(() => {
+      if (pending !== hits) return;
+      const menu = new import_obsidian4.Menu();
+      add(menu);
+      menu.showAtMouseEvent(event);
+    }, 0);
+  }, true);
+}
+
+// main.ts
 var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
 var { execFile } = require("child_process");
-var fs6 = require("fs");
-var path4 = require("path");
+var fs8 = require("fs");
+var path6 = require("path");
 var VIEW_TYPE = "vault-version-control-view";
 var DIFF_VIEW_TYPE = "vault-version-control-diff-view";
 var DIFF_PAGE_ROWS = 3e3;
@@ -9418,24 +10515,24 @@ var DEFAULT_SETTINGS = {
   changesCollapsed: false
 };
 function installStagedGitMetadata(vaultRoot, isolatedGit, onFileCopied, journal) {
-  const root = fs6.lstatSync(vaultRoot);
+  const root = fs8.lstatSync(vaultRoot);
   if (!root.isDirectory() || root.isSymbolicLink()) throw new Error("Vault root is not a normal directory.");
-  if (fs6.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
+  if (fs8.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
     throw new Error("Refusing to overwrite existing Vault Git metadata.");
   }
-  const staged = fs6.lstatSync(isolatedGit);
+  const staged = fs8.lstatSync(isolatedGit);
   if (!staged.isDirectory() || staged.isSymbolicLink()) throw new Error("Staged Git metadata is not a normal directory.");
-  const relative2 = path4.relative(vaultRoot, isolatedGit);
-  if (!relative2.startsWith("..") && !path4.isAbsolute(relative2)) {
+  const relative2 = path6.relative(vaultRoot, isolatedGit);
+  if (!relative2.startsWith("..") && !path6.isAbsolute(relative2)) {
     throw new Error("Staged Git metadata must be isolated outside the Vault.");
   }
-  if (fs6.existsSync(path4.join(isolatedGit, "objects", "info", "alternates"))) {
+  if (fs8.existsSync(path6.join(isolatedGit, "objects", "info", "alternates"))) {
     throw new Error("Staged Git objects must be self-contained, without external alternates.");
   }
   const inspect = (directory) => {
-    for (const item of fs6.readdirSync(directory)) {
-      const absolute = path4.join(directory, item);
-      const stat2 = fs6.lstatSync(absolute);
+    for (const item of fs8.readdirSync(directory)) {
+      const absolute = path6.join(directory, item);
+      const stat2 = fs8.lstatSync(absolute);
       if (stat2.isSymbolicLink() || !(stat2.isFile() || stat2.isDirectory())) {
         throw new Error("Staged Git metadata contains unsupported filesystem entries.");
       }
@@ -9443,39 +10540,39 @@ function installStagedGitMetadata(vaultRoot, isolatedGit, onFileCopied, journal)
     }
   };
   inspect(isolatedGit);
-  const rootMarker = path4.join(vaultRoot, ".vvc-remote-import-pending");
+  const rootMarker = path6.join(vaultRoot, ".vvc-remote-import-pending");
   const serialized = JSON.stringify(journal ?? { version: 1, phase: "claiming-git-directory" }) + "\n";
   if (Buffer.byteLength(serialized, "utf8") > 8 * 1024 * 1024) {
     throw new Error("Remote import journal exceeds the safety limit; no Vault metadata was created.");
   }
-  const rootFd = fs6.openSync(rootMarker, "wx", 384);
+  const rootFd = fs8.openSync(rootMarker, "wx", 384);
   try {
-    fs6.writeSync(rootFd, serialized);
-    fs6.fsyncSync(rootFd);
+    fs8.writeSync(rootFd, serialized);
+    fs8.fsyncSync(rootFd);
   } finally {
-    fs6.closeSync(rootFd);
+    fs8.closeSync(rootFd);
   }
-  const target = path4.join(vaultRoot, ".git");
-  fs6.mkdirSync(target);
-  const marker = path4.join(target, "vvc-import-pending");
-  const fd = fs6.openSync(marker, "wx", 384);
+  const target = path6.join(vaultRoot, ".git");
+  fs8.mkdirSync(target);
+  const marker = path6.join(target, "vvc-import-pending");
+  const fd = fs8.openSync(marker, "wx", 384);
   try {
-    fs6.writeSync(fd, JSON.stringify({ version: 1, phase: "installing-metadata" }) + "\n");
-    fs6.fsyncSync(fd);
+    fs8.writeSync(fd, JSON.stringify({ version: 1, phase: "installing-metadata" }) + "\n");
+    fs8.fsyncSync(fd);
   } finally {
-    fs6.closeSync(fd);
+    fs8.closeSync(fd);
   }
-  const copy = (source2, destination) => {
-    for (const name2 of fs6.readdirSync(source2)) {
+  const copy = (source2, destination2) => {
+    for (const name2 of fs8.readdirSync(source2)) {
       if (name2 === "vvc-import-pending") throw new Error("Staged metadata collides with import marker.");
-      const from = path4.join(source2, name2);
-      const to = path4.join(destination, name2);
-      const stat2 = fs6.lstatSync(from);
+      const from = path6.join(source2, name2);
+      const to = path6.join(destination2, name2);
+      const stat2 = fs8.lstatSync(from);
       if (stat2.isDirectory() && !stat2.isSymbolicLink()) {
-        fs6.mkdirSync(to);
+        fs8.mkdirSync(to);
         copy(from, to);
       } else if (stat2.isFile() && !stat2.isSymbolicLink()) {
-        fs6.copyFileSync(from, to, fs6.constants.COPYFILE_EXCL);
+        fs8.copyFileSync(from, to, fs8.constants.COPYFILE_EXCL);
         onFileCopied?.();
       } else throw new Error("Staged Git metadata changed during installation.");
     }
@@ -9509,12 +10606,12 @@ function assertNoUnsavedMarkdownViews(app, vaultRoot, filePaths) {
     if (!relative2 || relative2.startsWith("/") || process.platform === "win32" && relative2.includes("\\") || relative2.split("/").some((part) => part === ".." || part === "." || !part)) {
       throw new Error("An open Markdown view has an unsafe file path.");
     }
-    const absolute = path4.join(vaultRoot, ...relative2.split("/"));
+    const absolute = path6.join(vaultRoot, ...relative2.split("/"));
     let disk;
     try {
-      const info = fs6.lstatSync(absolute);
+      const info = fs8.lstatSync(absolute);
       if (!info.isFile() || info.isSymbolicLink()) throw new Error("not a normal file");
-      disk = fs6.readFileSync(absolute, "utf8");
+      disk = fs8.readFileSync(absolute, "utf8");
     } catch {
       throw new Error(`An open Markdown file could not be verified on disk: ${relative2}. Save it before continuing.`);
     }
@@ -9539,37 +10636,37 @@ function assertSupportedAttributeFile(name2, bytes) {
   }
 }
 function checkedVaultFilePath(vaultRoot, filePath) {
-  const root = fs6.lstatSync(vaultRoot);
+  const root = fs8.lstatSync(vaultRoot);
   if (!root.isDirectory() || root.isSymbolicLink()) throw new Error("Vault root is not a normal directory.");
   const parts = filePath.split("/");
-  if (!filePath || path4.isAbsolute(filePath) || filePath.includes("\0") || process.platform === "win32" && (filePath.includes("\\") || /^[a-z]:/i.test(filePath)) || parts.some((part) => !part || part === "." || part === ".." || /^\.git$/i.test(part)) || filePath === ".vvc-remote-import-pending") throw new Error("Unsafe or protected Vault file path.");
+  if (!filePath || path6.isAbsolute(filePath) || filePath.includes("\0") || process.platform === "win32" && (filePath.includes("\\") || /^[a-z]:/i.test(filePath)) || parts.some((part) => !part || part === "." || part === ".." || /^\.git$/i.test(part)) || filePath === ".vvc-remote-import-pending") throw new Error("Unsafe or protected Vault file path.");
   let current = vaultRoot;
   for (const part of parts.slice(0, -1)) {
-    current = path4.join(current, part);
+    current = path6.join(current, part);
     try {
-      const info = fs6.lstatSync(current);
+      const info = fs8.lstatSync(current);
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Vault path contains an unsafe directory.");
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
   }
-  return path4.join(current, parts[parts.length - 1]);
+  return path6.join(current, parts[parts.length - 1]);
 }
 function snapshotRegularFile(absolute) {
   let stat2;
   try {
-    stat2 = fs6.lstatSync(absolute);
+    stat2 = fs8.lstatSync(absolute);
   } catch (error) {
     if (error?.code !== "ENOENT") throw error;
     return { exists: false, sha256: null, dev: null, ino: null, mode: null };
   }
   if (!stat2.isFile() || stat2.isSymbolicLink()) throw new Error("Target is not a regular file.");
-  const fd = fs6.openSync(absolute, fs6.constants.O_RDONLY | (fs6.constants.O_NOFOLLOW || 0));
+  const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
   try {
-    const before = fs6.fstatSync(fd);
-    const bytes = fs6.readFileSync(fd);
-    const after = fs6.fstatSync(fd);
-    const current = fs6.lstatSync(absolute);
+    const before = fs8.fstatSync(fd);
+    const bytes = fs8.readFileSync(fd);
+    const after = fs8.fstatSync(fd);
+    const current = fs8.lstatSync(absolute);
     if (!before.isFile() || before.dev !== stat2.dev || before.ino !== stat2.ino || before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs || current.dev !== before.dev || current.ino !== before.ino) {
       throw new Error("File changed while its contents were being checked.");
     }
@@ -9581,7 +10678,7 @@ function snapshotRegularFile(absolute) {
       mode: before.mode & 511
     };
   } finally {
-    fs6.closeSync(fd);
+    fs8.closeSync(fd);
   }
 }
 function checkedRemoteSymlinkTarget(name2, blob, plan) {
@@ -9595,7 +10692,7 @@ function checkedRemoteSymlinkTarget(name2, blob, plan) {
   if (!Buffer.from(target, "utf8").equals(blob) || /[\u0000-\u001f\u007f]/.test(target)) {
     reject2("the link target is not a valid UTF-8 path");
   }
-  if (path4.posix.isAbsolute(target) || path4.win32.isAbsolute(target)) {
+  if (path6.posix.isAbsolute(target) || path6.win32.isAbsolute(target)) {
     reject2(`absolute link targets are not allowed (${JSON.stringify(target)})`);
   }
   if (target.includes("\\")) {
@@ -9611,7 +10708,7 @@ function checkedRemoteSymlinkTarget(name2, blob, plan) {
   }) || segments[segments.length - 1] === ".") {
     reject2(`target ${JSON.stringify(target)} contains an unsupported noncanonical path`);
   }
-  const resolved = path4.posix.normalize(path4.posix.join(path4.posix.dirname(name2), target));
+  const resolved = path6.posix.normalize(path6.posix.join(path6.posix.dirname(name2), target));
   if (resolved === "." || resolved === ".." || resolved.startsWith("../")) {
     reject2(`target ${JSON.stringify(target)} escapes the Vault`);
   }
@@ -9671,16 +10768,16 @@ function inspectRemoteImportTree(vaultRoot, treeOutput) {
     }
   }
   if (remoteFiles.size > 1e5) throw new Error("Repository exceeds safe remote import file-count limit.");
-  const root = fs6.lstatSync(vaultRoot);
+  const root = fs8.lstatSync(vaultRoot);
   if (!root.isDirectory() || root.isSymbolicLink()) throw new Error("Vault root must be a regular directory.");
-  if (fs6.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
+  if (fs8.readdirSync(vaultRoot).some((name2) => name2.toLowerCase() === ".git")) {
     throw new Error("A Git metadata path already exists in this Vault. Remote initialization cannot overwrite it.");
   }
   const walk = (folder, prefix = "") => {
-    for (const item of fs6.readdirSync(folder, { withFileTypes: true })) {
+    for (const item of fs8.readdirSync(folder, { withFileTypes: true })) {
       const rel = prefix ? `${prefix}/${item.name}` : item.name;
       assertPath(rel);
-      const info = fs6.lstatSync(path4.join(folder, item.name));
+      const info = fs8.lstatSync(path6.join(folder, item.name));
       if (info.isSymbolicLink() || !(info.isDirectory() || info.isFile())) {
         throw new Error(`Vault contains an unsupported filesystem entry: ${rel}`);
       }
@@ -9691,7 +10788,7 @@ function inspectRemoteImportTree(vaultRoot, treeOutput) {
         throw new Error(`Vault contains colliding paths: ${previous.name} / ${rel}`);
       }
       localKeys.set(key2, { name: rel, kind });
-      if (kind === "directory") walk(path4.join(folder, item.name), rel);
+      if (kind === "directory") walk(path6.join(folder, item.name), rel);
       else localFiles.set(rel, kind);
       if (localKeys.size > 15e4) throw new Error("Vault exceeds safe remote import path-count limit.");
     }
@@ -9773,16 +10870,16 @@ function graphParents(entry) {
   return entry.parents.trim().split(/\s+/).filter(Boolean);
 }
 function firstParentPathList(entriesByHash, tipHash, stopHash = "") {
-  const path5 = [];
+  const path7 = [];
   const seen = /* @__PURE__ */ new Set();
   let hash2 = tipHash;
   while (hash2 && hash2 !== stopHash && !seen.has(hash2)) {
     seen.add(hash2);
-    path5.push(hash2);
+    path7.push(hash2);
     const parents = graphParents(entriesByHash.get(hash2));
     hash2 = parents[0] || "";
   }
-  return path5;
+  return path7;
 }
 function firstParentPath(entriesByHash, tipHash, stopHash = "") {
   return new Set(firstParentPathList(entriesByHash, tipHash, stopHash));
@@ -9802,8 +10899,8 @@ function resolveFocusOrigin(entriesByHash, branches, focusBranch, originByBranch
   if (!focusBranch?.hash) return { hash: "", inferredSourceBranch: "" };
   const explicit = originByBranch.get(focusBranch.name) || "";
   if (explicit) return { hash: explicit, inferredSourceBranch: "" };
-  const path5 = firstParentPathList(entriesByHash, focusBranch.hash);
-  const indexByHash = new Map(path5.map((hash2, index) => [hash2, index]));
+  const path7 = firstParentPathList(entriesByHash, focusBranch.hash);
+  const indexByHash = new Map(path7.map((hash2, index) => [hash2, index]));
   const candidates2 = branches.filter((branch) => branch.name !== focusBranch.name && Boolean(branch.hash)).map((branch) => ({ branch, index: indexByHash.get(branch.hash) ?? -1 })).filter((item) => item.index > 0).sort((a, b) => a.index - b.index);
   const nearest = candidates2[0];
   return nearest ? { hash: nearest.branch.hash, inferredSourceBranch: nearest.branch.name } : { hash: "", inferredSourceBranch: "" };
@@ -9999,7 +11096,7 @@ function isTextFile(file) {
   return isTextPath(file.path || "file." + file.extension);
 }
 function isTextPath(filePath) {
-  const ext = path4.extname(filePath).slice(1).toLowerCase();
+  const ext = path6.extname(filePath).slice(1).toLowerCase();
   return (/* @__PURE__ */ new Set([
     "md",
     "txt",
@@ -10103,7 +11200,7 @@ function gitFailureNotice(error, operation) {
 function showRestoreFailure(error) {
   const message = gitFailureNotice(error, "restore");
   if (!(error instanceof RestoreSafetyError) || !error.backupPath) {
-    new import_obsidian4.Notice(message, 7e3);
+    new import_obsidian5.Notice(message, 7e3);
     return;
   }
   const content2 = document.createDocumentFragment();
@@ -10114,10 +11211,10 @@ function showRestoreFailure(error) {
     try {
       require("electron").shell.showItemInFolder(error.backupPath);
     } catch {
-      new import_obsidian4.Notice("Open the backup path shown in the restore notice.");
+      new import_obsidian5.Notice("Open the backup path shown in the restore notice.");
     }
   });
-  new import_obsidian4.Notice(content2, 0);
+  new import_obsidian5.Notice(content2, 0);
 }
 var RemoteGitAuthenticationError = class extends Error {
   constructor(method) {
@@ -10147,7 +11244,7 @@ var GitService = class {
     return adapter.getBasePath();
   }
   gitDirPath() {
-    return path4.join(this.vaultPath, ".git");
+    return path6.join(this.vaultPath, ".git");
   }
   /**
    * A future importer must create this marker before copying any Git objects
@@ -10162,7 +11259,7 @@ var GitService = class {
    */
   inspectInterruptedRemoteImport() {
     const vault = this.vaultPath;
-    const rootMarker = path4.join(vault, ".vvc-remote-import-pending");
+    const rootMarker = path6.join(vault, ".vvc-remote-import-pending");
     const gitDir = this.gitDirPath();
     const report = {
       state: "none",
@@ -10173,18 +11270,18 @@ var GitService = class {
       changedOrUnsafeFiles: []
     };
     try {
-      report.metadataPresent = fs6.lstatSync(gitDir).isDirectory();
+      report.metadataPresent = fs8.lstatSync(gitDir).isDirectory();
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
     let rootInfo;
     try {
-      rootInfo = fs6.lstatSync(rootMarker);
+      rootInfo = fs8.lstatSync(rootMarker);
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
     if (!rootInfo) {
-      if (report.metadataPresent && fs6.existsSync(path4.join(gitDir, "vvc-import-pending"))) report.state = "legacy";
+      if (report.metadataPresent && fs8.existsSync(path6.join(gitDir, "vvc-import-pending"))) report.state = "legacy";
       return report;
     }
     report.state = "legacy";
@@ -10193,22 +11290,22 @@ var GitService = class {
     }
     let journal;
     try {
-      const fd = fs6.openSync(rootMarker, fs6.constants.O_RDONLY | (fs6.constants.O_NOFOLLOW || 0));
+      const fd = fs8.openSync(rootMarker, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
       try {
-        const info = fs6.fstatSync(fd);
+        const info = fs8.fstatSync(fd);
         if (!info.isFile() || info.ino !== rootInfo.ino || info.size !== rootInfo.size) {
           throw new Error("Interrupted import journal was replaced during inspection.");
         }
         const data = Buffer.alloc(info.size);
         let offset = 0;
         while (offset < data.length) {
-          const count = fs6.readSync(fd, data, offset, data.length - offset, null);
+          const count = fs8.readSync(fd, data, offset, data.length - offset, null);
           if (!count) throw new Error("Interrupted import journal changed during inspection.");
           offset += count;
         }
         journal = JSON.parse(data.toString("utf8"));
       } finally {
-        fs6.closeSync(fd);
+        fs8.closeSync(fd);
       }
     } catch {
       throw new Error("Interrupted import journal is invalid or changed; manual review is required.");
@@ -10234,9 +11331,9 @@ var GitService = class {
       const segments = filename.split("/");
       for (let i = 0; i < segments.length; i += 1) {
         const part = segments[i];
-        absolute = path4.join(absolute, part);
+        absolute = path6.join(absolute, part);
         try {
-          const info = fs6.lstatSync(absolute);
+          const info = fs8.lstatSync(absolute);
           if (info.isSymbolicLink() && !(i === segments.length - 1 && entry.mode === "120000")) unsafe = true;
         } catch (error) {
           if (error?.code === "ENOENT") missing = true;
@@ -10253,37 +11350,37 @@ var GitService = class {
         continue;
       }
       try {
-        const stat2 = fs6.lstatSync(absolute);
+        const stat2 = fs8.lstatSync(absolute);
         const actualMode = stat2.isSymbolicLink() ? "120000" : stat2.mode & 73 ? "100755" : "100644";
         if (!(stat2.isFile() || stat2.isSymbolicLink()) || actualMode !== entry.mode) {
           report.changedOrUnsafeFiles.push(filename);
           continue;
         }
         if (entry.mode === "120000") {
-          const data = fs6.readlinkSync(absolute, { encoding: "buffer" });
-          const digest2 = crypto2.createHash(hashAlgorithm).update(`blob ${data.length}\0`).update(data).digest("hex");
-          if (digest2 === entry.objectId) report.matchingFiles.push(filename);
+          const data = fs8.readlinkSync(absolute, { encoding: "buffer" });
+          const digest3 = crypto2.createHash(hashAlgorithm).update(`blob ${data.length}\0`).update(data).digest("hex");
+          if (digest3 === entry.objectId) report.matchingFiles.push(filename);
           else report.changedOrUnsafeFiles.push(filename);
           continue;
         }
-        const fd = fs6.openSync(absolute, fs6.constants.O_RDONLY | (fs6.constants.O_NOFOLLOW || 0));
-        let digest;
+        const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
+        let digest2;
         try {
-          const info = fs6.fstatSync(fd);
+          const info = fs8.fstatSync(fd);
           if (!info.isFile() || info.size !== stat2.size || info.ino !== stat2.ino) throw new Error("File replaced during inspection.");
           const h = crypto2.createHash(hashAlgorithm);
           h.update(`blob ${info.size}\0`);
           const buffer = Buffer.allocUnsafe(64 * 1024);
           while (true) {
-            const count = fs6.readSync(fd, buffer, 0, buffer.length, null);
+            const count = fs8.readSync(fd, buffer, 0, buffer.length, null);
             if (!count) break;
             h.update(buffer.subarray(0, count));
           }
-          digest = h.digest("hex");
+          digest2 = h.digest("hex");
         } finally {
-          fs6.closeSync(fd);
+          fs8.closeSync(fd);
         }
-        if (digest === entry.objectId) report.matchingFiles.push(filename);
+        if (digest2 === entry.objectId) report.matchingFiles.push(filename);
         else report.changedOrUnsafeFiles.push(filename);
       } catch {
         report.changedOrUnsafeFiles.push(filename);
@@ -10361,21 +11458,21 @@ var GitService = class {
       }
       let location = vault;
       for (const segment of segments.slice(0, -1)) {
-        location = path4.join(location, segment);
-        const parent = fs6.lstatSync(location);
+        location = path6.join(location, segment);
+        const parent = fs8.lstatSync(location);
         if (!parent.isDirectory() || parent.isSymbolicLink()) throw new Error("Vault directory changed during verification.");
       }
-      const absolute = path4.join(location, segments[segments.length - 1]);
-      const stat2 = fs6.lstatSync(absolute);
+      const absolute = path6.join(location, segments[segments.length - 1]);
+      const stat2 = fs8.lstatSync(absolute);
       if (stat2.isSymbolicLink()) {
-        const data = fs6.readlinkSync(absolute, { encoding: "buffer" });
+        const data = fs8.readlinkSync(absolute, { encoding: "buffer" });
         const h = crypto2.createHash(algorithm).update(`blob ${data.length}\0`).update(data).digest("hex");
         return { mode: "120000", oid: h };
       }
       if (!stat2.isFile() || stat2.isSymbolicLink()) throw new Error("Vault file is missing or changed.");
-      const fd = fs6.openSync(absolute, fs6.constants.O_RDONLY | (fs6.constants.O_NOFOLLOW || 0));
+      const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
       try {
-        const current = fs6.fstatSync(fd);
+        const current = fs8.fstatSync(fd);
         if (!current.isFile() || current.ino !== stat2.ino || current.size !== stat2.size) {
           throw new Error("Vault file changed during verification.");
         }
@@ -10383,17 +11480,17 @@ var GitService = class {
         h.update(`blob ${current.size}\0`);
         const buffer = Buffer.allocUnsafe(128 * 1024);
         for (; ; ) {
-          const count = fs6.readSync(fd, buffer, 0, buffer.length, null);
+          const count = fs8.readSync(fd, buffer, 0, buffer.length, null);
           if (!count) break;
           h.update(buffer.subarray(0, count));
         }
-        const later = fs6.fstatSync(fd);
+        const later = fs8.fstatSync(fd);
         if (later.size !== current.size || later.mtimeMs !== current.mtimeMs) {
           throw new Error("Vault file changed during verification.");
         }
         return { mode: current.mode & 73 ? "100755" : "100644", oid: h.digest("hex") };
       } finally {
-        fs6.closeSync(fd);
+        fs8.closeSync(fd);
       }
     };
     for (const [filename, entry] of committed) {
@@ -10414,24 +11511,24 @@ var GitService = class {
     if (this.inspectInterruptedRemoteImport().state !== "journaled") {
       throw new Error("Import journal changed during recovery verification.");
     }
-    const inner = path4.join(vault, ".git", "vvc-import-pending");
+    const inner = path6.join(vault, ".git", "vvc-import-pending");
     try {
-      const marker = fs6.lstatSync(inner);
-      if (marker.isFile() && !marker.isSymbolicLink()) fs6.unlinkSync(inner);
+      const marker = fs8.lstatSync(inner);
+      if (marker.isFile() && !marker.isSymbolicLink()) fs8.unlinkSync(inner);
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
     }
-    fs6.unlinkSync(path4.join(vault, ".vvc-remote-import-pending"));
+    fs8.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
   }
   assertImportComplete() {
-    if (fs6.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending")) {
+    if (fs8.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending")) {
       throw new Error("Interrupted remote initialization detected. Git operations are paused to protect this Vault. Inspect the pending import and recover it before continuing; do not delete .git automatically.");
     }
     const gitDir = this.gitDirPath();
     try {
-      const info = fs6.lstatSync(gitDir);
+      const info = fs8.lstatSync(gitDir);
       if (!info.isDirectory() || info.isSymbolicLink()) return;
-      if (fs6.existsSync(path4.join(gitDir, "vvc-import-pending"))) {
+      if (fs8.existsSync(path6.join(gitDir, "vvc-import-pending"))) {
         throw new Error("Interrupted remote initialization detected. Git operations are paused to protect this Vault. Inspect the pending import and recover it before continuing; do not delete .git automatically.");
       }
     } catch (error) {
@@ -10441,7 +11538,7 @@ var GitService = class {
   }
   hasLocalRepository() {
     try {
-      return fs6.existsSync(this.gitDirPath()) || fs6.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending");
+      return fs8.existsSync(this.gitDirPath()) || fs8.readdirSync(this.vaultPath).includes(".vvc-remote-import-pending");
     } catch {
       return false;
     }
@@ -10459,10 +11556,10 @@ var GitService = class {
   }
   githubDesktopGitCandidates(localAppData) {
     if (!localAppData) return [];
-    const desktopRoot = path4.join(localAppData, "GitHubDesktop");
+    const desktopRoot = path6.join(localAppData, "GitHubDesktop");
     try {
-      if (!fs6.existsSync(desktopRoot)) return [];
-      return fs6.readdirSync(desktopRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith("app-")).map((entry) => entry.name).sort((a, b) => b.localeCompare(a, void 0, { numeric: true, sensitivity: "base" })).map((name2) => path4.join(desktopRoot, name2, "resources", "app", "git", "cmd", "git.exe")).filter((candidate) => fs6.existsSync(candidate));
+      if (!fs8.existsSync(desktopRoot)) return [];
+      return fs8.readdirSync(desktopRoot, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name.startsWith("app-")).map((entry) => entry.name).sort((a, b) => b.localeCompare(a, void 0, { numeric: true, sensitivity: "base" })).map((name2) => path6.join(desktopRoot, name2, "resources", "app", "git", "cmd", "git.exe")).filter((candidate) => fs8.existsSync(candidate));
     } catch {
       return [];
     }
@@ -10485,19 +11582,19 @@ var GitService = class {
       const programFilesX86 = process.env?.["ProgramFiles(x86)"] || "";
       const localAppData = process.env?.LOCALAPPDATA || "";
       candidates2.push(
-        path4.join(programFiles, "Git", "cmd", "git.exe"),
-        path4.join(programFiles, "Git", "bin", "git.exe")
+        path6.join(programFiles, "Git", "cmd", "git.exe"),
+        path6.join(programFiles, "Git", "bin", "git.exe")
       );
       if (programFilesX86) {
         candidates2.push(
-          path4.join(programFilesX86, "Git", "cmd", "git.exe"),
-          path4.join(programFilesX86, "Git", "bin", "git.exe")
+          path6.join(programFilesX86, "Git", "cmd", "git.exe"),
+          path6.join(programFilesX86, "Git", "bin", "git.exe")
         );
       }
       if (localAppData) {
         candidates2.push(
-          path4.join(localAppData, "Programs", "Git", "cmd", "git.exe"),
-          path4.join(localAppData, "Programs", "Git", "bin", "git.exe")
+          path6.join(localAppData, "Programs", "Git", "cmd", "git.exe"),
+          path6.join(localAppData, "Programs", "Git", "bin", "git.exe")
         );
         candidates2.push(...this.githubDesktopGitCandidates(localAppData));
       }
@@ -10513,7 +11610,7 @@ var GitService = class {
     });
   }
   async resolveExecutablePath(executable) {
-    if (path4.isAbsolute(executable)) return executable;
+    if (path6.isAbsolute(executable)) return executable;
     const locator = process.platform === "win32" ? "where.exe" : "/usr/bin/which";
     return await new Promise((resolve) => {
       execFile(locator, [executable], { encoding: "utf8", windowsHide: true }, (error, stdout) => {
@@ -10552,7 +11649,7 @@ var GitService = class {
           const message = (stderr || stdout || error.message || `Unable to run ${executable}`).trim();
           resolve({
             executable,
-            resolvedPath: path4.isAbsolute(executable) ? executable : executable,
+            resolvedPath: path6.isAbsolute(executable) ? executable : executable,
             version: "",
             ok: false,
             kind: this.classifyGitFailure(message, error.code),
@@ -10774,13 +11871,13 @@ ${error.message || ""}`.toLowerCase();
   githubExecutable() {
     const name2 = process.platform === "win32" ? "gh.exe" : "gh";
     const directories = [
-      ...(process.env.PATH || "").split(path4.delimiter).filter(Boolean),
+      ...(process.env.PATH || "").split(path6.delimiter).filter(Boolean),
       ...process.platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin"] : []
     ];
     for (const directory of directories) {
-      const candidate = path4.join(directory, name2);
+      const candidate = path6.join(directory, name2);
       try {
-        if (fs6.statSync(candidate).isFile()) return candidate;
+        if (fs8.statSync(candidate).isFile()) return candidate;
       } catch {
       }
     }
@@ -10973,8 +12070,8 @@ ${error.message || ""}`.toLowerCase();
   // full preflight is required immediately before the eventual P1.2 install.
   async inspectStagedRemoteImport(stagingDirectory) {
     if (this.hasLocalRepository()) throw new Error("The Vault already has a Git repository.");
-    const stagedGit = path4.join(stagingDirectory, ".git");
-    if (!fs6.lstatSync(stagedGit).isDirectory()) throw new Error("Staged Git repository must use a normal .git directory.");
+    const stagedGit = path6.join(stagingDirectory, ".git");
+    if (!fs8.lstatSync(stagedGit).isDirectory()) throw new Error("Staged Git repository must use a normal .git directory.");
     const branch = (await this.run(["symbolic-ref", "--quiet", "--short", "HEAD"], [0], stagingDirectory)).stdout.trim();
     if (!branch || branch.startsWith("-")) throw new Error("Source repository has no usable default branch.");
     const head = (await this.run(["rev-parse", "--verify", "HEAD^{commit}"], [0], stagingDirectory)).stdout.trim();
@@ -10985,7 +12082,7 @@ ${error.message || ""}`.toLowerCase();
     for (const ignoreName of trackedIgnoreFiles) {
       if (plan.existingFiles.includes(ignoreName)) {
         const source2 = (await this.runBuffer(["show", `HEAD:${ignoreName}`], [0], stagingDirectory)).stdout;
-        const local = fs6.readFileSync(path4.join(this.vaultPath, ...ignoreName.split("/")));
+        const local = fs8.readFileSync(path6.join(this.vaultPath, ...ignoreName.split("/")));
         if (!local.equals(source2)) {
           throw new Error(`Local and source ${ignoreName} differ; cannot safely merge their Ignore rules.`);
         }
@@ -10998,12 +12095,12 @@ ${error.message || ""}`.toLowerCase();
       const blob = (await this.runBuffer(["show", `HEAD:${name2}`], [0], stagingDirectory)).stdout;
       assertSupportedAttributeFile(name2, blob);
       if (plan.existingFiles.includes(name2)) {
-        const local = fs6.readFileSync(path4.join(this.vaultPath, ...name2.split("/")));
+        const local = fs8.readFileSync(path6.join(this.vaultPath, ...name2.split("/")));
         if (!local.equals(blob)) throw new Error(`Local and source ${name2} differ; refusing ambiguous Git attributes.`);
       }
     }
     for (const name2 of plan.localOnlyFiles.filter((name3) => name3 === ".gitattributes" || name3.endsWith("/.gitattributes"))) {
-      assertSupportedAttributeFile(name2, fs6.readFileSync(checkedVaultFilePath(this.vaultPath, name2)));
+      assertSupportedAttributeFile(name2, fs8.readFileSync(checkedVaultFilePath(this.vaultPath, name2)));
     }
     await this.run(["read-tree", "HEAD"], [0], stagingDirectory);
     const attributePaths = [...plan.importFiles, ...plan.existingFiles, ...plan.localOnlyFiles];
@@ -11039,9 +12136,9 @@ ${error.message || ""}`.toLowerCase();
       sourceIgnore = raw.toString("utf8");
       if (!Buffer.from(sourceIgnore, "utf8").equals(raw)) throw new Error("Source .gitignore encoding is unsupported.");
     }
-    const excludePath = path4.join(stage, ".git", "info", "exclude");
-    fs6.mkdirSync(path4.dirname(excludePath), { recursive: true });
-    fs6.writeFileSync(excludePath, defaultIgnores + "\n" + sourceIgnore);
+    const excludePath = path6.join(stage, ".git", "info", "exclude");
+    fs8.mkdirSync(path6.dirname(excludePath), { recursive: true });
+    fs8.writeFileSync(excludePath, defaultIgnores + "\n" + sourceIgnore);
     await this.run(["read-tree", "HEAD"], [0], stage);
     const others = (await this.run(["--work-tree", vault, "ls-files", "--others", "--exclude-standard", "-z"], [0], stage)).stdout.split("\0").filter(Boolean);
     const localOnly = new Set(plan.localOnlyFiles);
@@ -11050,8 +12147,8 @@ ${error.message || ""}`.toLowerCase();
     }
     const localSnapshot = [];
     const stageExistingFile = async (name2) => {
-      const absolute = path4.join(vault, ...name2.split("/"));
-      const info = fs6.lstatSync(absolute);
+      const absolute = path6.join(vault, ...name2.split("/"));
+      const info = fs8.lstatSync(absolute);
       if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Vault file changed during import: ${name2}`);
       const hash2 = (await this.run(["hash-object", "-w", "--no-filters", "--", absolute], [0], stage)).stdout.trim();
       if (!/^[0-9a-f]{40,64}$/.test(hash2)) throw new Error("Failed to hash Vault content.");
@@ -11067,13 +12164,13 @@ ${error.message || ""}`.toLowerCase();
     let generatedGitignore = null;
     if (!remoteHasIgnore && !localHasIgnore) {
       generatedGitignore = defaultIgnores;
-      const temp = path4.join(stage, "vvc-default-ignore.tmp");
+      const temp = path6.join(stage, "vvc-default-ignore.tmp");
       try {
-        fs6.writeFileSync(temp, generatedGitignore, { flag: "wx" });
+        fs8.writeFileSync(temp, generatedGitignore, { flag: "wx" });
         const hash2 = (await this.run(["hash-object", "-w", "--no-filters", "--", temp], [0], stage)).stdout.trim();
         await this.run(["update-index", "--add", "--cacheinfo", `100644,${hash2},.gitignore`], [0], stage);
       } finally {
-        if (fs6.existsSync(temp)) fs6.rmSync(temp, { force: true });
+        if (fs8.existsSync(temp)) fs8.rmSync(temp, { force: true });
       }
     }
     const tree = (await this.run(["write-tree"], [0], stage)).stdout.trim();
@@ -11172,49 +12269,49 @@ ${error.message || ""}`.toLowerCase();
       const parts = name2.split("/");
       let current = vault;
       for (const part of parts.slice(0, -1)) {
-        current = path4.join(current, part);
-        if (fs6.existsSync(current)) {
-          const info = fs6.lstatSync(current);
+        current = path6.join(current, part);
+        if (fs8.existsSync(current)) {
+          const info = fs8.lstatSync(current);
           if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Vault path changed during import.");
         } else if (exists) throw new Error("Existing Vault file directory disappeared.");
       }
-      const absolute = path4.join(current, parts[parts.length - 1]);
+      const absolute = path6.join(current, parts[parts.length - 1]);
       if (exists) {
-        const info = fs6.lstatSync(absolute);
+        const info = fs8.lstatSync(absolute);
         if (mode === "120000" ? !info.isSymbolicLink() : !info.isFile() || info.isSymbolicLink()) {
           throw new Error("Vault file changed during import.");
         }
-      } else if (fs6.existsSync(absolute) || fs6.readdirSync(current).includes(parts[parts.length - 1])) {
+      } else if (fs8.existsSync(absolute) || fs8.readdirSync(current).includes(parts[parts.length - 1])) {
         throw new Error("A planned remote-only file now exists. Import will not overwrite it.");
       }
       return absolute;
     };
     const blobHash = (absolute, mode) => {
-      const info = fs6.lstatSync(absolute);
+      const info = fs8.lstatSync(absolute);
       if (mode === "120000") {
         if (!info.isSymbolicLink()) throw new Error("Expected imported symbolic link is missing.");
-        const data = fs6.readlinkSync(absolute, { encoding: "buffer" });
+        const data = fs8.readlinkSync(absolute, { encoding: "buffer" });
         return crypto2.createHash(hashAlgorithm).update(`blob ${data.length}\0`).update(data).digest("hex");
       }
       if (!info.isFile() || info.isSymbolicLink()) throw new Error("Unsupported file appeared during import.");
       const hash2 = crypto2.createHash(hashAlgorithm);
       hash2.update(`blob ${info.size}\0`);
-      const fd = fs6.openSync(absolute, fs6.constants.O_RDONLY | (fs6.constants.O_NOFOLLOW || 0));
+      const fd = fs8.openSync(absolute, fs8.constants.O_RDONLY | (fs8.constants.O_NOFOLLOW || 0));
       try {
         const chunk = Buffer.allocUnsafe(1024 * 128);
         for (; ; ) {
-          const count = fs6.readSync(fd, chunk, 0, chunk.length, null);
+          const count = fs8.readSync(fd, chunk, 0, chunk.length, null);
           if (count === 0) break;
           hash2.update(chunk.subarray(0, count));
         }
       } finally {
-        fs6.closeSync(fd);
+        fs8.closeSync(fd);
       }
       return hash2.digest("hex");
     };
     for (const entry of prepared.localSnapshot) {
       const file = safeFile(entry.path, true);
-      const mode = fs6.lstatSync(file).mode & 73 ? "100755" : "100644";
+      const mode = fs8.lstatSync(file).mode & 73 ? "100755" : "100644";
       if (mode !== entry.mode || blobHash(file) !== entry.objectId || indexEntries.get(entry.path)?.objectId !== entry.objectId) {
         throw new Error(`A local Vault file was modified after baseline preparation: ${entry.path}`);
       }
@@ -11228,28 +12325,28 @@ ${error.message || ""}`.toLowerCase();
       const indexed2 = indexEntries.get(file);
       if (indexed2.mode === "120000") {
         const blob = (await this.runBuffer(["cat-file", "blob", indexed2.objectId], [0], stage)).stdout;
-        const digest = crypto2.createHash(hashAlgorithm).update(`blob ${blob.length}\0`).update(blob).digest("hex");
-        if (digest !== indexed2.objectId || !prepared.plan.symlinkFiles.includes(file)) {
+        const digest2 = crypto2.createHash(hashAlgorithm).update(`blob ${blob.length}\0`).update(blob).digest("hex");
+        if (digest2 !== indexed2.objectId || !prepared.plan.symlinkFiles.includes(file)) {
           throw new Error("Prepared symbolic link content differs from the remote Git tree.");
         }
         const link = checkedRemoteSymlinkTarget(file, blob, prepared.plan);
-        const destination = indexEntries.get(link.resolved);
-        if (!destination || !["100644", "100755"].includes(destination.mode)) {
+        const destination2 = indexEntries.get(link.resolved);
+        if (!destination2 || !["100644", "100755"].includes(destination2.mode)) {
           throw new Error(`Cannot import symbolic link ${JSON.stringify(file)}: its target ${JSON.stringify(link.resolved)} is not a regular file in the final Git index.`);
         }
         linkTargets.set(file, link);
       }
       let current = vault;
       for (const segment of file.split("/").slice(0, -1)) {
-        current = path4.join(current, segment);
-        if (fs6.existsSync(current)) {
-          const entry = fs6.lstatSync(current);
+        current = path6.join(current, segment);
+        if (fs8.existsSync(current)) {
+          const entry = fs8.lstatSync(current);
           if (!entry.isDirectory() || entry.isSymbolicLink()) {
             throw new Error("Remote path no longer resolves to a regular directory.");
           }
         }
       }
-      if (fs6.existsSync(path4.join(vault, ...file.split("/")))) {
+      if (fs8.existsSync(path6.join(vault, ...file.split("/")))) {
         throw new Error("Remote-only file was created by another process.");
       }
     }
@@ -11260,19 +12357,19 @@ ${error.message || ""}`.toLowerCase();
       expectedHead: prepared.preparedHead,
       expectedFiles: plannedNew.map((name2) => ({ path: name2, ...indexEntries.get(name2) }))
     };
-    installStagedGitMetadata(vault, path4.join(stage, ".git"), void 0, journal);
+    installStagedGitMetadata(vault, path6.join(stage, ".git"), void 0, journal);
     const ensureParent = (filename) => {
       let current = vault;
       for (const part of filename.split("/").slice(0, -1)) {
-        current = path4.join(current, part);
-        if (!fs6.existsSync(current)) fs6.mkdirSync(current);
-        const info = fs6.lstatSync(current);
+        current = path6.join(current, part);
+        if (!fs8.existsSync(current)) fs8.mkdirSync(current);
+        const info = fs8.lstatSync(current);
         if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("A remote target directory was replaced during import.");
       }
     };
     const copyBlob = async (file, objectId, mode) => {
       ensureParent(file);
-      const target = path4.join(vault, ...file.split("/"));
+      const target = path6.join(vault, ...file.split("/"));
       const child = spawn2(executable, ["-C", stage, "cat-file", "blob", objectId], {
         windowsHide: true,
         stdio: ["ignore", "pipe", "ignore"],
@@ -11283,10 +12380,10 @@ ${error.message || ""}`.toLowerCase();
         child.once("close", (code) => resolve(code));
       });
       try {
-        const output = fs6.createWriteStream(target, { flags: "wx", mode: mode === "100755" ? 493 : 420 });
+        const output = fs8.createWriteStream(target, { flags: "wx", mode: mode === "100755" ? 493 : 420 });
         const [, code] = await Promise.all([pipeline(child.stdout, output), exited]);
         if (code !== 0) throw new Error("Git could not extract an imported file blob.");
-        fs6.chmodSync(target, mode === "100755" ? 493 : 420);
+        fs8.chmodSync(target, mode === "100755" ? 493 : 420);
       } catch (error) {
         child.kill();
         throw error;
@@ -11296,31 +12393,31 @@ ${error.message || ""}`.toLowerCase();
     for (const file of writeOrder) {
       const index = indexEntries.get(file);
       if (file === ".gitignore" && prepared.generatedGitignore !== null) {
-        fs6.writeFileSync(path4.join(vault, file), prepared.generatedGitignore, { flag: "wx", mode: 420 });
+        fs8.writeFileSync(path6.join(vault, file), prepared.generatedGitignore, { flag: "wx", mode: 420 });
       } else if (index.mode === "120000") {
         const link = linkTargets.get(file);
         const expectedTarget = indexEntries.get(link.resolved);
         const targetFile = safeFile(link.resolved, true, expectedTarget.mode);
-        const targetMode = fs6.lstatSync(targetFile).mode & 73 ? "100755" : "100644";
+        const targetMode = fs8.lstatSync(targetFile).mode & 73 ? "100755" : "100644";
         if (targetMode !== expectedTarget.mode) {
           throw new Error(`Cannot install symbolic link ${JSON.stringify(file)}: target ${JSON.stringify(link.resolved)} changed during import.`);
         }
         ensureParent(file);
-        fs6.symlinkSync(link.target, path4.join(vault, ...file.split("/")));
+        fs8.symlinkSync(link.target, path6.join(vault, ...file.split("/")));
       } else {
         await copyBlob(file, index.objectId, index.mode);
       }
     }
     for (const [name2, entry] of indexEntries) {
       const absolute = safeFile(name2, true, entry.mode);
-      const info = fs6.lstatSync(absolute);
+      const info = fs8.lstatSync(absolute);
       const actualMode = info.isSymbolicLink() ? "120000" : info.mode & 73 ? "100755" : "100644";
       if (actualMode !== entry.mode || blobHash(absolute, entry.mode) !== entry.objectId) {
         throw new Error(`Installed Vault content does not match baseline Git index: ${name2}`);
       }
     }
-    fs6.unlinkSync(path4.join(vault, ".git", "vvc-import-pending"));
-    fs6.unlinkSync(path4.join(vault, ".vvc-remote-import-pending"));
+    fs8.unlinkSync(path6.join(vault, ".git", "vvc-import-pending"));
+    fs8.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
   }
   summarizePreparedImport(prepared, sourceBranch) {
     const crypto2 = require("crypto");
@@ -11347,13 +12444,13 @@ ${error.message || ""}`.toLowerCase();
     if (this.hasLocalRepository()) throw new Error("A Git repository already exists in this Vault.");
     if (this.isNetworkBusy()) throw new Error("Another remote Git operation is in progress.");
     const os = require("os");
-    const folder = fs6.mkdtempSync(path4.join(os.tmpdir(), "vvc-remote-import-"));
-    const stage = path4.join(folder, "source");
+    const folder = fs8.mkdtempSync(path6.join(os.tmpdir(), "vvc-remote-import-"));
+    const stage = path6.join(folder, "source");
     try {
       await this.runNetwork(["clone", "--no-checkout", "--", validated, stage]);
       return await action2(stage);
     } finally {
-      fs6.rmSync(folder, { recursive: true, force: true });
+      fs8.rmSync(folder, { recursive: true, force: true });
     }
   }
   /** Preview only; all Git objects and generated commits stay in disposable storage. */
@@ -11395,9 +12492,9 @@ ${error.message || ""}`.toLowerCase();
     if (probe.code !== 0 || !probe.stdout.trim()) {
       throw new Error("Git initialization completed without creating a usable repository. Check Vault folder permissions and try again.");
     }
-    const gitignorePath = path4.join(this.vaultPath, ".gitignore");
-    if (!fs6.existsSync(gitignorePath)) {
-      fs6.writeFileSync(gitignorePath, DEFAULT_GITIGNORE, "utf8");
+    const gitignorePath = path6.join(this.vaultPath, ".gitignore");
+    if (!fs8.existsSync(gitignorePath)) {
+      fs8.writeFileSync(gitignorePath, DEFAULT_GITIGNORE, "utf8");
     }
     await this.applyConfiguredIdentity();
   }
@@ -11421,14 +12518,14 @@ ${error.message || ""}`.toLowerCase();
   async attachmentGitStates() {
     this.assertImportComplete();
     if (!this.hasLocalRepository()) return () => {
-      if (fs6.existsSync(this.gitDirPath())) throw new Error("Repository changed. Rescan attachments.");
+      if (fs8.existsSync(this.gitDirPath())) throw new Error("Repository changed. Rescan attachments.");
       return "No repository";
     };
     const indexPath = (await this.run(["rev-parse", "--git-path", "index"])).stdout.trimEnd();
-    const indexFile = path4.resolve(this.vaultPath, indexPath);
+    const indexFile = path6.resolve(this.vaultPath, indexPath);
     const indexStamp = () => {
       try {
-        const stat2 = fs6.lstatSync(indexFile);
+        const stat2 = fs8.lstatSync(indexFile);
         return [stat2.dev, stat2.ino, stat2.size, stat2.ctimeMs, stat2.mtimeMs].join(":");
       } catch (error) {
         if (error?.code === "ENOENT") return "unborn";
@@ -11584,12 +12681,12 @@ ${error.message || ""}`.toLowerCase();
       let current = this.vaultPath;
       let directory = false;
       for (let i = 0; i < segments.length; i++) {
-        current = path4.join(current, segments[i]);
-        const info = fs6.lstatSync(current);
+        current = path6.join(current, segments[i]);
+        const info = fs8.lstatSync(current);
         if (info.isSymbolicLink() || (i === segments.length - 1 ? !info.isFile() && !info.isDirectory() : !info.isDirectory())) {
           throw new Error(`Only regular files or directories inside the Vault can be ignored: ${filePath}`);
         }
-        if (info.isDirectory() && fs6.existsSync(path4.join(current, ".git"))) {
+        if (info.isDirectory() && fs8.existsSync(path6.join(current, ".git"))) {
           throw new Error(`This path belongs to a nested Git repository; manage its ignore rules inside that repository: ${filePath}`);
         }
         if (i === segments.length - 1) directory = info.isDirectory();
@@ -11671,10 +12768,10 @@ ${error.message || ""}`.toLowerCase();
     if (!this.sameIgnoreEntry(before, await this.ignoreStageEntry())) {
       throw new Error("Staged .gitignore changed during Ignore; retry.");
     }
-    const tmp = fs6.mkdtempSync(path4.join(require("os").tmpdir(), "vvc-ignore-"));
-    const file = path4.join(tmp, "rules");
+    const tmp = fs8.mkdtempSync(path6.join(require("os").tmpdir(), "vvc-ignore-"));
+    const file = path6.join(tmp, "rules");
     try {
-      fs6.writeFileSync(file, text, { flag: "wx", mode: 384 });
+      fs8.writeFileSync(file, text, { flag: "wx", mode: 384 });
       const hash2 = (await this.run(["hash-object", "-w", "--", file])).stdout.trim();
       if (!/^[0-9a-f]{40,64}$/.test(hash2)) throw new Error("Invalid hash for staged ignore rules.");
       if (!this.sameIgnoreEntry(before, await this.ignoreStageEntry())) {
@@ -11702,11 +12799,11 @@ ${error.message || ""}`.toLowerCase();
       return after;
     } finally {
       try {
-        fs6.unlinkSync(file);
+        fs8.unlinkSync(file);
       } catch {
       }
       try {
-        fs6.rmdirSync(tmp);
+        fs8.rmdirSync(tmp);
       } catch {
       }
     }
@@ -11725,13 +12822,13 @@ ${error.message || ""}`.toLowerCase();
     }
   }
   ignoreRestoreWorktree(before, after) {
-    const dest = path4.join(this.vaultPath, ".gitignore");
-    const stat2 = fs6.lstatSync(dest);
-    if (!stat2.isFile() || stat2.isSymbolicLink() || !fs6.readFileSync(dest).equals(after)) {
+    const dest = path6.join(this.vaultPath, ".gitignore");
+    const stat2 = fs8.lstatSync(dest);
+    if (!stat2.isFile() || stat2.isSymbolicLink() || !fs8.readFileSync(dest).equals(after)) {
       throw new Error(".gitignore has been changed by another operation.");
     }
-    if (before === null) fs6.unlinkSync(dest);
-    else fs6.writeFileSync(dest, before);
+    if (before === null) fs8.unlinkSync(dest);
+    else fs8.writeFileSync(dest, before);
   }
   async ignoreRestoreTargets(files, snapshot) {
     const now = await this.ignoreIndexEntries(files);
@@ -11756,9 +12853,9 @@ ${error.message || ""}`.toLowerCase();
       if (!this.sameIgnoreEntry(undo.stageAfter, await this.ignoreStageEntry())) {
         throw new Error("Staged .gitignore changed since Ignore; Undo cannot overwrite it.");
       }
-      const dest = path4.join(this.vaultPath, ".gitignore");
-      const stat2 = fs6.lstatSync(dest);
-      if (!stat2.isFile() || stat2.isSymbolicLink() || !fs6.readFileSync(dest).equals(undo.workAfter)) {
+      const dest = path6.join(this.vaultPath, ".gitignore");
+      const stat2 = fs8.lstatSync(dest);
+      if (!stat2.isFile() || stat2.isSymbolicLink() || !fs8.readFileSync(dest).equals(undo.workAfter)) {
         throw new Error(".gitignore changed since Ignore; Undo cannot overwrite it.");
       }
       if ((await this.ignoreIndexEntries(undo.files)).size !== 0) {
@@ -11798,14 +12895,14 @@ ${error.message || ""}`.toLowerCase();
         throw new Error("The selected Git index changed during inspection. Retry.");
       }
       const head = await this.ignoreHead();
-      const ignorePath = path4.join(this.vaultPath, ".gitignore");
+      const ignorePath = path6.join(this.vaultPath, ".gitignore");
       let before = null;
       try {
-        const info = fs6.lstatSync(ignorePath);
+        const info = fs8.lstatSync(ignorePath);
         if (!info.isFile() || info.isSymbolicLink() || info.size > 1024 * 1024) {
           throw new Error("The Vault .gitignore is not a safe regular text file.");
         }
-        before = fs6.readFileSync(ignorePath);
+        before = fs8.readFileSync(ignorePath);
         if (before.includes(0) || !Buffer.from(before.toString("utf8"), "utf8").equals(before)) {
           throw new Error("The Vault .gitignore must be valid UTF-8 without NUL bytes.");
         }
@@ -11835,12 +12932,12 @@ ${error.message || ""}`.toLowerCase();
       try {
         if (!workAfter.equals(before ?? Buffer.alloc(0))) {
           if (before === null) {
-            fs6.writeFileSync(ignorePath, workAfter, { flag: "wx" });
+            fs8.writeFileSync(ignorePath, workAfter, { flag: "wx" });
           } else {
-            if (!fs6.readFileSync(ignorePath).equals(before)) {
+            if (!fs8.readFileSync(ignorePath).equals(before)) {
               throw new Error(".gitignore changed while Ignore was being prepared. Retry.");
             }
-            fs6.appendFileSync(ignorePath, workAfter.subarray(before.length));
+            fs8.appendFileSync(ignorePath, workAfter.subarray(before.length));
           }
           workChanged = true;
         }
@@ -11938,26 +13035,26 @@ ${error.message || ""}`.toLowerCase();
   }
   async unstageFile(filePath, restore) {
     if (restore) {
-      const index = path4.resolve(this.vaultPath, (await this.run(["rev-parse", "--git-path", "index"])).stdout.trimEnd());
+      const index = path6.resolve(this.vaultPath, (await this.run(["rev-parse", "--git-path", "index"])).stdout.trimEnd());
       const lock = index + ".lock";
-      const fd = fs6.openSync(lock, "wx", 384);
+      const fd = fs8.openSync(lock, "wx", 384);
       let committed = false;
       try {
-        fs6.closeSync(fd);
+        fs8.closeSync(fd);
         await this.verifyRestoreGit(filePath, restore.git);
-        const stat2 = fs6.lstatSync(index);
+        const stat2 = fs8.lstatSync(index);
         if (!stat2.isFile()) throw new Error("Unsupported Git index.");
-        await fs6.promises.copyFile(index, lock);
+        await fs8.promises.copyFile(index, lock);
         const literal2 = `:(literal)${filePath}`;
         const args = restore.git.head ? ["reset", "-q", restore.git.head, "--", literal2] : ["rm", "--cached", "-q", "--ignore-unmatch", "--", literal2];
         await this.run(args, [0], void 0, lock);
         await this.verifyRestoreGit(filePath, restore.git);
         assertNoUnsavedMarkdownViews(this.plugin.app, this.vaultPath, /* @__PURE__ */ new Set([filePath]));
         verifyTarget(checkedVaultFilePath(this.vaultPath, filePath), restore.file);
-        fs6.renameSync(lock, index);
+        fs8.renameSync(lock, index);
         committed = true;
       } finally {
-        if (!committed) fs6.unlinkSync(lock);
+        if (!committed) fs8.unlinkSync(lock);
       }
       return;
     }
@@ -12052,7 +13149,7 @@ ${error.message || ""}`.toLowerCase();
       throw new Error("Malformed original commit metadata.");
     }
     const os = require("os");
-    const hooksDir = fs6.mkdtempSync(path4.join(os.tmpdir(), "vvc-reword-hooks-"));
+    const hooksDir = fs8.mkdtempSync(path6.join(os.tmpdir(), "vvc-reword-hooks-"));
     let updated;
     try {
       const executable = await this.effectiveExecutable();
@@ -12084,7 +13181,7 @@ ${error.message || ""}`.toLowerCase();
       if (currentRef !== old.ref) throw new Error("Current branch changed. Refresh before editing its message.");
       await this.run(["-c", `core.hooksPath=${hooksDir}`, "update-ref", "-m", "vvc: edit commit message", old.ref, updated, old.hash]);
     } finally {
-      fs6.rmSync(hooksDir, { recursive: true, force: true });
+      fs8.rmSync(hooksDir, { recursive: true, force: true });
     }
     return updated;
   }
@@ -12296,20 +13393,20 @@ ${error.message || ""}`.toLowerCase();
   }
   ensureHistoryPreviewIgnored() {
     const gitDir = this.gitDirPath();
-    const infoDir = path4.join(gitDir, "info");
-    const excludePath = path4.join(infoDir, "exclude");
+    const infoDir = path6.join(gitDir, "info");
+    const excludePath = path6.join(infoDir, "exclude");
     const rule = "~vault-version-control-history-preview-*.md";
-    fs6.mkdirSync(infoDir, { recursive: true });
+    fs8.mkdirSync(infoDir, { recursive: true });
     let existing = "";
     try {
-      if (fs6.existsSync(excludePath)) existing = fs6.readFileSync(excludePath, "utf8");
+      if (fs8.existsSync(excludePath)) existing = fs8.readFileSync(excludePath, "utf8");
     } catch {
       existing = "";
     }
     const lines = existing.split(/\r?\n/).map((line) => line.trim());
     if (lines.includes(rule)) return;
     const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
-    fs6.appendFileSync(excludePath, `${prefix}# Vault Version Control temporary history previews
+    fs8.appendFileSync(excludePath, `${prefix}# Vault Version Control temporary history previews
 ${rule}
 `, "utf8");
   }
@@ -12389,22 +13486,22 @@ ${rule}
     const unchanged = async (snapshot) => JSON.stringify(await this.captureRestoreSnapshot(filePath)) === JSON.stringify(snapshot);
     if (!await unchanged(before)) throw new Error("File changed since confirmation. Review and retry.");
     assertNoUnsavedMarkdownViews(this.plugin.app, this.vaultPath, /* @__PURE__ */ new Set([filePath]));
-    fs6.mkdirSync(path4.dirname(absolute), { recursive: true });
+    fs8.mkdirSync(path6.dirname(absolute), { recursive: true });
     checkedVaultFilePath(this.vaultPath, filePath);
-    const metadataStat = fs6.lstatSync(metadata);
-    if (!metadataStat.isDirectory() || metadataStat.isSymbolicLink() || metadataStat.dev !== fs6.statSync(path4.dirname(absolute)).dev) {
+    const metadataStat = fs8.lstatSync(metadata);
+    if (!metadataStat.isDirectory() || metadataStat.isSymbolicLink() || metadataStat.dev !== fs8.statSync(path6.dirname(absolute)).dev) {
       throw new Error("Restore requires normal Git metadata on the same filesystem as the target.");
     }
     const nonce = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    const tempPath = path4.join(metadata, `vvc-restore-${nonce}.tmp`);
-    const backupPath = path4.join(metadata, `vvc-restore-${nonce}.bak`);
+    const tempPath = path6.join(metadata, `vvc-restore-${nonce}.tmp`);
+    const backupPath = path6.join(metadata, `vvc-restore-${nonce}.bak`);
     const description = backupPath + ".json";
     let backedUp = false;
     let installed = null;
     let backup = null;
     let ownsTemp = false;
     try {
-      const handle = await fs6.promises.open(tempPath, "wx", 384);
+      const handle = await fs8.promises.open(tempPath, "wx", 384);
       ownsTemp = true;
       let verified;
       try {
@@ -12419,8 +13516,8 @@ ${rule}
       await this.verifyRestoreGit(filePath, git);
       if (!await unchanged(before)) throw new Error("File changed before installation. Review and retry.");
       if (before.exists) {
-        fs6.writeFileSync(description, JSON.stringify({ path: filePath, sha256: before.sha256 }) + "\n", { flag: "wx", mode: 384 });
-        await fs6.promises.copyFile(absolute, backupPath, fs6.constants.COPYFILE_EXCL);
+        fs8.writeFileSync(description, JSON.stringify({ path: filePath, sha256: before.sha256 }) + "\n", { flag: "wx", mode: 384 });
+        await fs8.promises.copyFile(absolute, backupPath, fs8.constants.COPYFILE_EXCL);
         backedUp = true;
         backup = await restoreSnapshot(backupPath);
         if (backup.sha256 !== before.sha256 || !await unchanged(before)) {
@@ -12433,12 +13530,12 @@ ${rule}
       verifyRestoreTemp(tempPath, verified);
       if (backup) verifyTarget(backupPath, backup);
       verifyTarget(absolute, before);
-      if (before.exists) fs6.renameSync(tempPath, absolute);
-      else fs6.linkSync(tempPath, absolute);
+      if (before.exists) fs8.renameSync(tempPath, absolute);
+      else fs8.linkSync(tempPath, absolute);
       installed = published;
-      if (!before.exists) fs6.unlinkSync(tempPath);
+      if (!before.exists) fs8.unlinkSync(tempPath);
       ownsTemp = false;
-      installed.stamp = fileStamp(fs6.lstatSync(absolute));
+      installed.stamp = fileStamp(fs8.lstatSync(absolute));
       if (!await unchanged(installed)) throw new Error("File changed immediately after restore installation.");
       if (needsUnstage) {
         await this.verifyRestoreGit(filePath, git);
@@ -12463,28 +13560,28 @@ ${rule}
         );
         if (backedUp) {
           try {
-            fs6.renameSync(backupPath, absolute);
+            fs8.renameSync(backupPath, absolute);
           } catch (rollback) {
             throw new RestoreSafetyError(`Rollback failed. Original backup retained at: ${backupPath}. ${rollback.message || rollback}`, backupPath);
           }
           backedUp = false;
-          fs6.unlinkSync(description);
-        } else if (installed.exists) fs6.unlinkSync(absolute);
+          fs8.unlinkSync(description);
+        } else if (installed.exists) fs8.unlinkSync(absolute);
       }
       if (backedUp) throw new RestoreSafetyError(`${error.message || error} Original backup retained at: ${backupPath}`, backupPath);
       throw error;
     } finally {
       if (ownsTemp) {
         try {
-          fs6.unlinkSync(tempPath);
+          fs8.unlinkSync(tempPath);
         } catch {
         }
       }
     }
     if (backedUp) {
       try {
-        fs6.unlinkSync(backupPath);
-        fs6.unlinkSync(description);
+        fs8.unlinkSync(backupPath);
+        fs8.unlinkSync(description);
       } catch (error) {
         console.warn("Vault Version Control: retained restore backup", backupPath, error);
       }
@@ -12503,7 +13600,7 @@ ${rule}
       const absolutePath = checkedVaultFilePath(this.vaultPath, source2.filePath);
       let info;
       try {
-        info = fs6.lstatSync(absolutePath);
+        info = fs8.lstatSync(absolutePath);
       } catch (error) {
         if (error?.code === "ENOENT") throw new Error(`Current local file is no longer on disk: ${source2.filePath}`);
         throw error;
@@ -12511,7 +13608,7 @@ ${rule}
       if (!info.isFile() || info.isSymbolicLink()) {
         throw new Error("Current local comparison source must be a regular file.");
       }
-      return fs6.readFileSync(absolutePath);
+      return fs8.readFileSync(absolutePath);
     }
     if (source2.absentAtCommit) {
       throw new Error("Removed from Git is a history event, not a file version. Compare a committed version with the current local file instead.");
@@ -12522,8 +13619,8 @@ ${rule}
     const isSmallSource = async (source2) => {
       let size2;
       if (source2.kind === "working-tree") {
-        const file = path4.join(this.vaultPath, ...source2.filePath.split("/"));
-        const stat2 = fs6.statSync(file);
+        const file = path6.join(this.vaultPath, ...source2.filePath.split("/"));
+        const stat2 = fs8.statSync(file);
         if (!stat2.isFile()) return false;
         size2 = stat2.size;
       } else if (source2.absentAtCommit) {
@@ -12592,16 +13689,16 @@ ${rule}
     });
     const gitDirResult = await this.run(["rev-parse", "--git-dir"]);
     const gitDirText = gitDirResult.stdout.trim();
-    const tempBase = path4.isAbsolute(gitDirText) ? gitDirText : path4.resolve(this.vaultPath, gitDirText || ".git");
-    if (!fs6.existsSync(tempBase) || !fs6.statSync(tempBase).isDirectory()) {
+    const tempBase = path6.isAbsolute(gitDirText) ? gitDirText : path6.resolve(this.vaultPath, gitDirText || ".git");
+    if (!fs8.existsSync(tempBase) || !fs8.statSync(tempBase).isDirectory()) {
       throw new Error("Unable to resolve the Git metadata directory for comparison.");
     }
     const nonce = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-    const leftTemp = path4.join(tempBase, `vvc-diff-${nonce}-a.tmp`);
-    const rightTemp = path4.join(tempBase, `vvc-diff-${nonce}-b.tmp`);
+    const leftTemp = path6.join(tempBase, `vvc-diff-${nonce}-a.tmp`);
+    const rightTemp = path6.join(tempBase, `vvc-diff-${nonce}-b.tmp`);
     try {
-      fs6.writeFileSync(leftTemp, leftContent);
-      fs6.writeFileSync(rightTemp, rightContent);
+      fs8.writeFileSync(leftTemp, leftContent);
+      fs8.writeFileSync(rightTemp, rightContent);
       onProgress?.({
         step: 3,
         totalSteps: 4,
@@ -12626,15 +13723,15 @@ ${rule}
       });
       return result.stdout;
     } finally {
-      if (fs6.existsSync(leftTemp)) fs6.rmSync(leftTemp, { force: true });
-      if (fs6.existsSync(rightTemp)) fs6.rmSync(rightTemp, { force: true });
+      if (fs8.existsSync(leftTemp)) fs8.rmSync(leftTemp, { force: true });
+      if (fs8.existsSync(rightTemp)) fs8.rmSync(rightTemp, { force: true });
     }
   }
   async diffFiles(fileA, fileB) {
     return await this.diffSources(workingTreeDiffSource(fileA), workingTreeDiffSource(fileB));
   }
 };
-var InitializeFromRemoteModal = class extends import_obsidian4.Modal {
+var InitializeFromRemoteModal = class extends import_obsidian5.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -12774,14 +13871,14 @@ var InitializeFromRemoteModal = class extends import_obsidian4.Modal {
         });
         this.active = false;
         this.close();
-        new import_obsidian4.Notice("Remote Git history imported. The source repository is not connected for Push.");
+        new import_obsidian5.Notice("Remote Git history imported. The source repository is not connected for Push.");
         await this.plugin.refreshVersionControlNow();
       } catch (error) {
         this.active = false;
         const detail = error instanceof Error ? error.message : "Unable to initialize from remote.";
         if (this.plugin.git.hasLocalRepository()) {
           this.close();
-          new import_obsidian4.Notice("Import interrupted. Existing Vault files were kept. Review the recovery status in Version Control.", 9e3);
+          new import_obsidian5.Notice("Import interrupted. Existing Vault files were kept. Review the recovery status in Version Control.", 9e3);
           await this.plugin.refreshVersionControlNow();
         } else {
           this.showUrlEntry(`${detail} Preview the import again before retrying.`);
@@ -12794,7 +13891,7 @@ var InitializeFromRemoteModal = class extends import_obsidian4.Modal {
     });
   }
 };
-var RemoteRepositoryModal = class extends import_obsidian4.Modal {
+var RemoteRepositoryModal = class extends import_obsidian5.Modal {
   constructor(plugin, current) {
     super(plugin.app);
     this.plugin = plugin;
@@ -12843,7 +13940,7 @@ var RemoteRepositoryModal = class extends import_obsidian4.Modal {
           await this.plugin.refreshVersionControlNow();
         } catch (error2) {
           disconnect.disabled = false;
-          new import_obsidian4.Notice(error2 instanceof Error ? error2.message : "Could not disconnect remote.", 7e3);
+          new import_obsidian5.Notice(error2 instanceof Error ? error2.message : "Could not disconnect remote.", 7e3);
         }
       });
       return;
@@ -12944,7 +14041,7 @@ var RemoteRepositoryModal = class extends import_obsidian4.Modal {
         );
         if (result.connected) {
           this.close();
-          new import_obsidian4.Notice("GitHub repository created and connected. No files were pushed.");
+          new import_obsidian5.Notice("GitHub repository created and connected. No files were pushed.");
           await this.plugin.refreshVersionControlNow();
           return;
         }
@@ -12974,7 +14071,7 @@ var RemoteRepositoryModal = class extends import_obsidian4.Modal {
     window.setTimeout(() => name2.focus(), 0);
   }
 };
-var GitHubCliHelpModal = class extends import_obsidian4.Modal {
+var GitHubCliHelpModal = class extends import_obsidian5.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -12993,7 +14090,7 @@ var GitHubCliHelpModal = class extends import_obsidian4.Modal {
           if (copy.textContent === "Copied") copy.textContent = "Copy";
         }, 1800);
       } catch (failure) {
-        new import_obsidian4.Notice(failure instanceof Error ? failure.message : "Unable to copy command.", 6e3);
+        new import_obsidian5.Notice(failure instanceof Error ? failure.message : "Unable to copy command.", 6e3);
       } finally {
         copy.disabled = false;
       }
@@ -13016,7 +14113,7 @@ var GitHubCliHelpModal = class extends import_obsidian4.Modal {
     buttonEl(actions, "Close", "vvc-button").addEventListener("click", () => this.close());
   }
 };
-var GitAuthenticationHelpModal = class extends import_obsidian4.Modal {
+var GitAuthenticationHelpModal = class extends import_obsidian5.Modal {
   constructor(plugin, method) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13070,7 +14167,7 @@ function showGitAuthenticationFailure(parent, plugin, failure) {
   });
   return true;
 }
-var ConfirmExcludeFilesModal = class extends import_obsidian4.Modal {
+var ConfirmExcludeFilesModal = class extends import_obsidian5.Modal {
   constructor(plugin, files, batch, onDone) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13126,7 +14223,7 @@ var ConfirmExcludeFilesModal = class extends import_obsidian4.Modal {
     });
   }
 };
-var IgnoreFilesModal = class extends import_obsidian4.Modal {
+var IgnoreFilesModal = class extends import_obsidian5.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13143,7 +14240,7 @@ var IgnoreFilesModal = class extends import_obsidian4.Modal {
     search.placeholder = "Search Vault files or folders\u2026";
     search.setAttribute("aria-label", "Search Vault files or folders");
     const files = this.plugin.app.vault.getFiles().map((file) => ({ path: file.path, directory: false })).filter((entry) => entry.path !== ".gitignore" && !this.plugin.isHistoryPreviewFilePath(entry.path));
-    const folders = (this.plugin.app.vault.getAllLoadedFiles?.() || []).filter((entry) => entry instanceof import_obsidian4.TFolder && entry.path && entry.path !== "/").map((entry) => ({ path: entry.path, directory: true }));
+    const folders = (this.plugin.app.vault.getAllLoadedFiles?.() || []).filter((entry) => entry instanceof import_obsidian5.TFolder && entry.path && entry.path !== "/").map((entry) => ({ path: entry.path, directory: true }));
     const allPaths = [...files, ...folders].sort((a, b) => a.path.localeCompare(b.path));
     const count = htmlEl(content2, "div", "vvc-ignore-count");
     const list = htmlEl(content2, "div", "vvc-ignore-file-list");
@@ -13197,7 +14294,7 @@ var IgnoreFilesModal = class extends import_obsidian4.Modal {
     window.setTimeout(() => search.focus(), 0);
   }
 };
-var FirstPushModal = class extends import_obsidian4.Modal {
+var FirstPushModal = class extends import_obsidian5.Modal {
   constructor(plugin, branch, displayUrl, onConfirm) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13234,7 +14331,7 @@ var FirstPushModal = class extends import_obsidian4.Modal {
     });
   }
 };
-var InitialCommitIdentityModal = class extends import_obsidian4.Modal {
+var InitialCommitIdentityModal = class extends import_obsidian5.Modal {
   constructor(plugin, initialName, initialEmail, onConfirm) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13292,7 +14389,7 @@ var InitialCommitIdentityModal = class extends import_obsidian4.Modal {
     window.setTimeout(() => (this.initialName ? emailInput : nameInput).focus(), 0);
   }
 };
-var ConfirmRestoreModal = class extends import_obsidian4.Modal {
+var ConfirmRestoreModal = class extends import_obsidian5.Modal {
   constructor(app, filePath, commit, onConfirm) {
     super(app);
     this.filePath = filePath;
@@ -13325,7 +14422,7 @@ var ConfirmRestoreModal = class extends import_obsidian4.Modal {
     });
   }
 };
-var ViewCommitMessageModal = class extends import_obsidian4.Modal {
+var ViewCommitMessageModal = class extends import_obsidian5.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13366,14 +14463,14 @@ var ViewCommitMessageModal = class extends import_obsidian4.Modal {
       if (fullMessage === null) return;
       try {
         await this.plugin.copyText(fullMessage);
-        new import_obsidian4.Notice("Commit message copied.");
+        new import_obsidian5.Notice("Commit message copied.");
       } catch (reason) {
         error.textContent = reason instanceof Error ? reason.message : String(reason);
       }
     });
   }
 };
-var EditCommitMessageModal = class extends import_obsidian4.Modal {
+var EditCommitMessageModal = class extends import_obsidian5.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13436,7 +14533,7 @@ var EditCommitMessageModal = class extends import_obsidian4.Modal {
       try {
         await this.plugin.git.rewordHeadCommit(this.commit.hash, input.value);
         this.close();
-        new import_obsidian4.Notice("Commit message updated. The commit hash has changed.");
+        new import_obsidian5.Notice("Commit message updated. The commit hash has changed.");
         await this.plugin.refreshVersionControlNow();
       } catch (reason) {
         error.textContent = reason instanceof Error ? reason.message : String(reason);
@@ -13445,7 +14542,7 @@ var EditCommitMessageModal = class extends import_obsidian4.Modal {
     });
   }
 };
-var StartFromVersionModal = class extends import_obsidian4.Modal {
+var StartFromVersionModal = class extends import_obsidian5.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -13488,7 +14585,7 @@ var StartFromVersionModal = class extends import_obsidian4.Modal {
           throw new Error("Working tree not clean: commit the current changes before starting from a historical version.");
         }
         await this.plugin.git.createBranchFromCommit(branchName, this.commit.hash || "");
-        new import_obsidian4.Notice(`Switched to new branch: ${branchName}`);
+        new import_obsidian5.Notice(`Switched to new branch: ${branchName}`);
         this.close();
         await this.plugin.refreshVersionControlNow();
       } catch (error) {
@@ -13606,7 +14703,7 @@ function parseUnifiedDiff(diffText) {
   flushChanges();
   return rows;
 }
-var DiffView = class extends import_obsidian4.ItemView {
+var DiffView = class extends import_obsidian5.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.state = { left: null, right: null, diffText: "", wrapLines: true };
@@ -13662,9 +14759,9 @@ var DiffView = class extends import_obsidian4.ItemView {
     if (!left || !right) return "Compare files";
     const sameFile2 = left.filePath === right.filePath;
     if (sameFile2) {
-      return `Diff: ${path4.basename(left.filePath)} \xB7 ${diffSourceLabel(left)} \u2194 ${diffSourceLabel(right)}`;
+      return `Diff: ${path6.basename(left.filePath)} \xB7 ${diffSourceLabel(left)} \u2194 ${diffSourceLabel(right)}`;
     }
-    return `Diff: ${path4.basename(left.filePath)} \u2194 ${path4.basename(right.filePath)}`;
+    return `Diff: ${path6.basename(left.filePath)} \u2194 ${path6.basename(right.filePath)}`;
   }
   getIcon() {
     return "diff";
@@ -13914,7 +15011,7 @@ var DiffView = class extends import_obsidian4.ItemView {
       action2.type = "button";
       action2.className = "clickable-icon view-action vvc-diff-wrap-native-action";
       action2.setAttribute("aria-label", "Toggle line wrapping");
-      (0, import_obsidian4.setIcon)(action2, "wrap-text");
+      (0, import_obsidian5.setIcon)(action2, "wrap-text");
       htmlEl(action2, "span", "vvc-diff-wrap-action-label", "Wrap");
       action2.addEventListener("click", () => this.toggleWrap());
       viewActions.prepend(action2);
@@ -13944,14 +15041,14 @@ var DiffView = class extends import_obsidian4.ItemView {
     const left = htmlEl(this.headerCenterEl, "div", "vvc-diff-header-file");
     htmlEl(left, "span", "vvc-diff-header-label", "A");
     const leftText = htmlEl(left, "div", "vvc-diff-header-file-text");
-    const leftName = htmlEl(leftText, "span", "vvc-diff-header-file-name", leftSource ? path4.basename(leftSource.filePath) : "File A");
+    const leftName = htmlEl(leftText, "span", "vvc-diff-header-file-name", leftSource ? path6.basename(leftSource.filePath) : "File A");
     leftName.title = leftSource?.filePath || "File A";
     if (leftSource) htmlEl(leftText, "span", "vvc-diff-header-version", diffSourceDetail(leftSource));
     htmlEl(this.headerCenterEl, "span", "vvc-diff-header-arrow", "\u2194");
     const right = htmlEl(this.headerCenterEl, "div", "vvc-diff-header-file");
     htmlEl(right, "span", "vvc-diff-header-label", "B");
     const rightText = htmlEl(right, "div", "vvc-diff-header-file-text");
-    const rightName = htmlEl(rightText, "span", "vvc-diff-header-file-name", rightSource ? path4.basename(rightSource.filePath) : "File B");
+    const rightName = htmlEl(rightText, "span", "vvc-diff-header-file-name", rightSource ? path6.basename(rightSource.filePath) : "File B");
     rightName.title = rightSource?.filePath || "File B";
     if (rightSource) htmlEl(rightText, "span", "vvc-diff-header-version", diffSourceDetail(rightSource));
     this.updateWrapAction();
@@ -14072,9 +15169,9 @@ var DiffView = class extends import_obsidian4.ItemView {
   }
   applyHorizontalOffsetToVisible() {
     if (this.state.wrapLines !== false) return;
-    const transform = `translate3d(${-this.horizontalOffset}px, 0, 0)`;
+    const transform2 = `translate3d(${-this.horizontalOffset}px, 0, 0)`;
     for (const content2 of this.visibleHorizontalContents) {
-      content2.style.transform = transform;
+      content2.style.transform = transform2;
     }
   }
   setHorizontalOffset(value) {
@@ -14558,7 +15655,7 @@ var DiffView = class extends import_obsidian4.ItemView {
       const restored = htmlEl(body, "div", "vvc-diff-restored-state");
       const icon2 = htmlEl(restored, "div", "vvc-diff-restored-icon");
       icon2.setAttribute("aria-hidden", "true");
-      (0, import_obsidian4.setIcon)(icon2, "diff");
+      (0, import_obsidian5.setIcon)(icon2, "diff");
       htmlEl(restored, "h2", "vvc-diff-restored-title", "Comparison not loaded");
       htmlEl(restored, "p", "vvc-diff-restored-description", "Load the comparison to view differences.");
       const load = buttonEl(restored, "Load comparison", "mod-cta");
@@ -14574,13 +15671,13 @@ var DiffView = class extends import_obsidian4.ItemView {
     identical.setAttribute("role", "status");
     const icon = htmlEl(identical, "div", "vvc-diff-restored-icon");
     icon.setAttribute("aria-hidden", "true");
-    (0, import_obsidian4.setIcon)(icon, "check-circle");
+    (0, import_obsidian5.setIcon)(icon, "check-circle");
     htmlEl(identical, "h2", "vvc-diff-restored-title", "No differences");
     htmlEl(identical, "p", "vvc-diff-restored-description", "The selected files have identical content.");
     overview.classList.add("is-empty");
   }
 };
-var TextFileSuggestModal = class extends import_obsidian4.FuzzySuggestModal {
+var TextFileSuggestModal = class extends import_obsidian5.FuzzySuggestModal {
   constructor(plugin, excludedPath, resolveChoice) {
     super(plugin.app);
     this.selectedFile = null;
@@ -14614,7 +15711,7 @@ var TextFileSuggestModal = class extends import_obsidian4.FuzzySuggestModal {
     this.scheduleResolve();
   }
 };
-var HistoricalRemovalDiffModal = class extends import_obsidian4.Modal {
+var HistoricalRemovalDiffModal = class extends import_obsidian5.Modal {
   constructor(app, filePath, patch, finished) {
     super(app);
     this.filePath = filePath;
@@ -14770,7 +15867,7 @@ var FileHistoryPopover = class {
       const hint = this.compareSelections.length === 0 ? "Select two file contents: current local file or committed versions." : "Select another available file content (B).";
       htmlEl(this.historyEl, "div", "vvc-history-compare-hint", hint);
       const currentFile = this.plugin.app.vault.getAbstractFileByPath(this.currentPath);
-      if (currentFile instanceof import_obsidian4.TFile && isTextFile(currentFile) && this.localFileAvailable(this.currentPath)) {
+      if (currentFile instanceof import_obsidian5.TFile && isTextFile(currentFile) && this.localFileAvailable(this.currentPath)) {
         const latest = this.history[0];
         if (this.currentFileTracked === false && latest?.contentAvailable === false && !latest.renamedTo && latest.pathAtCommit === this.currentPath) {
           mergedRemoval = latest;
@@ -14826,7 +15923,7 @@ var FileHistoryPopover = class {
     const order = (candidate) => candidate.kind === "working-tree" ? Number.POSITIVE_INFINITY : candidate.timestamp;
     const [left, right] = order(first) <= order(second) ? [first, second] : [second, first];
     if ([left, right].some((item) => item.kind === "working-tree" && !this.localFileAvailable(item.filePath))) {
-      new import_obsidian4.Notice("Current local file is no longer on disk. Select another version.");
+      new import_obsidian5.Notice("Current local file is no longer on disk. Select another version.");
       this.compareSelections = [];
       this.renderHistory();
       return;
@@ -14836,7 +15933,7 @@ var FileHistoryPopover = class {
   }
   localFileAvailable(filePath) {
     try {
-      const stat2 = fs6.lstatSync(checkedVaultFilePath(this.plugin.git.vaultPath, filePath));
+      const stat2 = fs8.lstatSync(checkedVaultFilePath(this.plugin.git.vaultPath, filePath));
       return stat2.isFile() && !stat2.isSymbolicLink();
     } catch {
       return false;
@@ -14905,7 +16002,7 @@ var FileHistoryPopover = class {
       } catch (error) {
         this.patchOpen = false;
         change.disabled = false;
-        new import_obsidian4.Notice(error instanceof Error ? error.message : String(error));
+        new import_obsidian5.Notice(error instanceof Error ? error.message : String(error));
       }
     });
   }
@@ -14957,7 +16054,7 @@ var FileHistoryPopover = class {
           this.close();
         } catch (error) {
           view.disabled = false;
-          new import_obsidian4.Notice(error instanceof Error ? error.message : String(error));
+          new import_obsidian5.Notice(error instanceof Error ? error.message : String(error));
         }
       });
     }
@@ -14975,7 +16072,7 @@ var FileHistoryPopover = class {
     });
   }
 };
-var VersionControlView = class extends import_obsidian4.ItemView {
+var VersionControlView = class extends import_obsidian5.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.refreshSerial = 0;
@@ -15006,7 +16103,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
     await this.refresh();
   }
   showMoreActions(event) {
-    const menu = new import_obsidian4.Menu();
+    const menu = new import_obsidian5.Menu();
     menu.addItem((item) => {
       item.setTitle("Attachment Management\u2026").setIcon("paperclip").onClick(() => this.plugin.manageAttachments());
     });
@@ -15033,10 +16130,10 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         }, 250);
         try {
           await this.plugin.git.fetchRemote();
-          new import_obsidian4.Notice("Remote references updated. Files were not modified.");
+          new import_obsidian5.Notice("Remote references updated. Files were not modified.");
         } catch (error) {
           if (error instanceof RemoteGitAuthenticationError) this.remoteAuthenticationFailure = error;
-          else new import_obsidian4.Notice(error instanceof Error ? error.message : "Fetch failed.", 7e3);
+          else new import_obsidian5.Notice(error instanceof Error ? error.message : "Fetch failed.", 7e3);
         } finally {
           await this.refresh();
         }
@@ -15132,7 +16229,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
       const copyButton = buttonEl(actions, "Copy command", "vvc-button");
       copyButton.addEventListener("click", async () => {
         await this.plugin.copyText(command);
-        new import_obsidian4.Notice("Command copied.");
+        new import_obsidian5.Notice("Command copied.");
       });
     } else if (environment.kind === "command_line_tools") {
       const install = buttonEl(actions, "Start installation", "vvc-button");
@@ -15140,9 +16237,9 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         install.disabled = true;
         try {
           await this.plugin.startCommandLineToolsInstall();
-          new import_obsidian4.Notice("macOS Command Line Tools installer started.");
+          new import_obsidian5.Notice("macOS Command Line Tools installer started.");
         } catch (error) {
-          new import_obsidian4.Notice(error instanceof Error ? error.message : String(error), 7e3);
+          new import_obsidian5.Notice(error instanceof Error ? error.message : String(error), 7e3);
         } finally {
           install.disabled = false;
         }
@@ -15184,11 +16281,11 @@ var VersionControlView = class extends import_obsidian4.ItemView {
             recover.disabled = true;
             try {
               await this.plugin.git.finalizeVerifiedInterruptedImport();
-              new import_obsidian4.Notice("Interrupted initialization verified and completed.");
+              new import_obsidian5.Notice("Interrupted initialization verified and completed.");
               await this.refresh(true);
             } catch (error) {
               recover.disabled = false;
-              new import_obsidian4.Notice(error instanceof Error ? error.message : "Recovery could not complete.", 7e3);
+              new import_obsidian5.Notice(error instanceof Error ? error.message : "Recovery could not complete.", 7e3);
             }
           });
         } else {
@@ -15235,15 +16332,15 @@ var VersionControlView = class extends import_obsidian4.ItemView {
       try {
         const committed = await this.plugin.initializeRepository(setProgress);
         if (committed) {
-          new import_obsidian4.Notice("Git repository initialized and initial commit created.");
+          new import_obsidian5.Notice("Git repository initialized and initial commit created.");
         } else {
-          new import_obsidian4.Notice("Git repository initialized. Complete the Git author prompt to create the initial commit.");
+          new import_obsidian5.Notice("Git repository initialized. Complete the Git author prompt to create the initial commit.");
         }
         await this.refresh();
       } catch (error) {
         initButton.disabled = false;
         initButton.textContent = originalLabel;
-        new import_obsidian4.Notice(gitFailureNotice(error, "repository"), 7e3);
+        new import_obsidian5.Notice(gitFailureNotice(error, "repository"), 7e3);
         await this.refresh();
       }
     });
@@ -15264,7 +16361,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
     htmlEl(branchInfo, "span", "vvc-small-label vvc-branch-label", "Current branch");
     htmlEl(branchInfo, "span", "vvc-current-name", currentBranch || "(unborn branch)");
     const moreButton = buttonEl(branchToolbar, "", "vvc-icon-button vvc-current-more");
-    (0, import_obsidian4.setIcon)(moreButton, "more-vertical");
+    (0, import_obsidian5.setIcon)(moreButton, "more-vertical");
     moreButton.setAttribute("aria-label", "More actions");
     moreButton.addEventListener("click", (event) => this.showMoreActions(event));
     const remoteLine = htmlEl(branchCard, "div", "vvc-remote-status");
@@ -15283,7 +16380,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
           }, 250);
           try {
             await this.plugin.git.pushRemote(currentBranch);
-            new import_obsidian4.Notice("Current branch pushed to origin.");
+            new import_obsidian5.Notice("Current branch pushed to origin.");
             await this.refresh();
           } catch (error) {
             push.disabled = false;
@@ -15299,7 +16396,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
             if (error instanceof RemoteGitAuthenticationError) {
               this.remoteAuthenticationFailure = error;
               await this.refresh();
-            } else new import_obsidian4.Notice(error instanceof Error ? error.message : "Push failed.", 7e3);
+            } else new import_obsidian5.Notice(error instanceof Error ? error.message : "Push failed.", 7e3);
           }
         }
       });
@@ -15336,7 +16433,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         message = textarea.value.trim();
       }
       if (!message) {
-        new import_obsidian4.Notice("Enter a commit message first.");
+        new import_obsidian5.Notice("Enter a commit message first.");
         textarea.focus();
         return;
       }
@@ -15345,7 +16442,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         this.commitDraft = defaultCommitMessage();
         this.commitDraftIsAutomatic = true;
         textarea.value = this.commitDraft;
-        new import_obsidian4.Notice("Commit created.");
+        new import_obsidian5.Notice("Commit created.");
         await this.refresh();
       };
       commitButton.disabled = true;
@@ -15355,9 +16452,9 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         commitButton.disabled = false;
         const messageText = error instanceof Error ? error.message : String(error);
         if (/user\.email|user\.name|identity|who you are/i.test(messageText)) {
-          new import_obsidian4.Notice("Git author identity is not configured. Set it in Vault Version Control settings or Git config.", 7e3);
+          new import_obsidian5.Notice("Git author identity is not configured. Set it in Vault Version Control settings or Git config.", 7e3);
         } else {
-          new import_obsidian4.Notice(gitFailureNotice(error, "commit"), 7e3);
+          new import_obsidian5.Notice(gitFailureNotice(error, "commit"), 7e3);
         }
       }
     });
@@ -15380,7 +16477,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
     const toggle = buttonEl(header, "", "vvc-section-toggle");
     const chevron = htmlEl(toggle, "span", "vvc-section-chevron");
     const collapsed = this.plugin.settings[settingKey];
-    (0, import_obsidian4.setIcon)(chevron, collapsed ? "chevron-right" : "chevron-down");
+    (0, import_obsidian5.setIcon)(chevron, collapsed ? "chevron-right" : "chevron-down");
     htmlEl(toggle, "span", "vvc-panel-title", title);
     htmlEl(toggle, "span", "vvc-section-count", String(entries.length));
     toggle.setAttribute("aria-expanded", String(!collapsed));
@@ -15397,7 +16494,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
           await this.plugin.git.stageAll();
           if (nestedDirty.length) {
             const noun = nestedDirty.length === 1 ? "repository has" : "repositories have";
-            new import_obsidian4.Notice(
+            new import_obsidian5.Notice(
               `Stage all completed. ${nestedDirty.length} nested Git ${noun} uncommitted internal changes that the Vault repository cannot stage. Commit inside ${nestedDirty.length === 1 ? "that repository" : "those repositories"} first, then stage the updated repository reference here.`,
               9e3
             );
@@ -15406,7 +16503,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         await this.refresh();
       } catch (error) {
         allButton.disabled = false;
-        new import_obsidian4.Notice(gitFailureNotice(error, "stage"), 7e3);
+        new import_obsidian5.Notice(gitFailureNotice(error, "stage"), 7e3);
       }
     });
     const content2 = htmlEl(section, "div", "vvc-change-content");
@@ -15415,7 +16512,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
       const next = !this.plugin.settings[settingKey];
       this.plugin.settings[settingKey] = next;
       section.classList.toggle("is-collapsed", next);
-      (0, import_obsidian4.setIcon)(chevron, next ? "chevron-right" : "chevron-down");
+      (0, import_obsidian5.setIcon)(chevron, next ? "chevron-right" : "chevron-down");
       toggle.setAttribute("aria-expanded", String(!next));
       toggle.setAttribute("aria-label", `${next ? "Expand" : "Collapse"} ${title}`);
       await this.plugin.saveSettings();
@@ -15433,10 +16530,10 @@ var VersionControlView = class extends import_obsidian4.ItemView {
     const code = stagedSection ? entry.indexCode : entry.indexCode === "?" ? "?" : entry.workTreeCode;
     const controls = htmlEl(row, "div", "vvc-file-controls");
     const toggle = buttonEl(controls, "", "vvc-icon-button vvc-stage-button");
-    (0, import_obsidian4.setIcon)(toggle, stagedSection ? "minus" : "plus");
+    (0, import_obsidian5.setIcon)(toggle, stagedSection ? "minus" : "plus");
     const stageLabel = stagedSection ? `Unstage ${entry.path}` : entry.isGitLink && entry.gitLinkDirty && !entry.gitLinkHeadChanged ? `Nested Git repository: commit its internal changes first` : `Stage ${entry.path}`;
     toggle.setAttribute("aria-label", stageLabel);
-    const stoppedTracking = stagedSection && code === "D" && fs6.existsSync(path4.join(this.plugin.git.vaultPath, entry.path));
+    const stoppedTracking = stagedSection && code === "D" && fs8.existsSync(path6.join(this.plugin.git.vaultPath, entry.path));
     const status = htmlEl(controls, "span", "vvc-file-status", stoppedTracking ? "I" : statusLetter(code));
     status.setAttribute("aria-label", stoppedTracking ? "Stopped tracking; local file kept" : code === "?" || code === "A" ? "Added" : code === "D" ? "Deleted" : code === "R" ? "Renamed" : code === "C" ? "Copied" : code === "U" ? "Unmerged" : "Modified");
     if (stoppedTracking) {
@@ -15475,18 +16572,18 @@ var VersionControlView = class extends import_obsidian4.ItemView {
     row.addEventListener("mouseleave", () => this.plugin.fileHistoryPopover.scheduleHide());
     name2.addEventListener("click", async () => {
       const file = this.plugin.app.vault.getAbstractFileByPath(entry.path);
-      if (file instanceof import_obsidian4.TFile) await this.plugin.app.workspace.getLeaf(false).openFile(file);
+      if (file instanceof import_obsidian5.TFile) await this.plugin.app.workspace.getLeaf(false).openFile(file);
     });
     row.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      const menu = new import_obsidian4.Menu();
+      const menu = new import_obsidian5.Menu();
       menu.addItem((item) => {
         item.setTitle("View File History").setIcon("history").onClick(() => {
           void this.plugin.fileHistoryPopover.showPinned(entry.path, { x: event.clientX, y: event.clientY });
         });
       });
       const currentFile = this.plugin.app.vault.getAbstractFileByPath(entry.path);
-      if (currentFile instanceof import_obsidian4.TFile && isTextFile(currentFile)) {
+      if (currentFile instanceof import_obsidian5.TFile && isTextFile(currentFile)) {
         menu.addItem((item) => {
           item.setTitle("Compare with\u2026").setIcon("diff").onClick(() => {
             void this.plugin.compareFileWith(currentFile);
@@ -15501,14 +16598,14 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         if (stagedSection) {
           await this.plugin.git.unstageFile(entry.path);
         } else if (entry.isGitLink && entry.gitLinkDirty && !entry.gitLinkHeadChanged) {
-          new import_obsidian4.Notice(
+          new import_obsidian5.Notice(
             `${entry.path} is a nested Git repository with uncommitted internal changes. The Vault repository cannot stage those files directly. Commit them inside the nested repository first; then its updated commit reference can be staged here.`,
             9e3
           );
         } else {
           await this.plugin.git.stageFile(entry.path);
           if (entry.isGitLink && entry.gitLinkDirty) {
-            new import_obsidian4.Notice(
+            new import_obsidian5.Notice(
               `Staged the current commit reference for ${entry.path}. Uncommitted changes inside that nested repository are not included.`,
               7e3
             );
@@ -15517,7 +16614,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
         await this.refresh();
       } catch (error) {
         toggle.disabled = false;
-        new import_obsidian4.Notice(gitFailureNotice(error, "stage"), 7e3);
+        new import_obsidian5.Notice(gitFailureNotice(error, "stage"), 7e3);
       }
     });
   }
@@ -15526,7 +16623,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
     const header = htmlEl(section, "div", "vvc-history-header vvc-history-toggle-header");
     const toggle = buttonEl(header, "", "vvc-history-toggle");
     const chevron = htmlEl(toggle, "span", "vvc-history-chevron");
-    (0, import_obsidian4.setIcon)(chevron, this.plugin.settings.vaultHistoryCollapsed ? "chevron-right" : "chevron-down");
+    (0, import_obsidian5.setIcon)(chevron, this.plugin.settings.vaultHistoryCollapsed ? "chevron-right" : "chevron-down");
     htmlEl(toggle, "span", "vvc-history-title", "Vault History");
     toggle.setAttribute("aria-expanded", String(!this.plugin.settings.vaultHistoryCollapsed));
     toggle.setAttribute("aria-label", this.plugin.settings.vaultHistoryCollapsed ? "Expand Vault History" : "Collapse Vault History");
@@ -15564,15 +16661,15 @@ var VersionControlView = class extends import_obsidian4.ItemView {
       try {
         if (!await this.plugin.git.isClean()) {
           switchButton.disabled = false;
-          new import_obsidian4.Notice(gitFailureNotice(new Error("Working tree not clean"), "branch"), 7e3);
+          new import_obsidian5.Notice(gitFailureNotice(new Error("Working tree not clean"), "branch"), 7e3);
           return;
         }
         await this.plugin.git.switchBranch(branch);
-        new import_obsidian4.Notice(`Switched to branch: ${branch}`);
+        new import_obsidian5.Notice(`Switched to branch: ${branch}`);
         await this.refresh();
       } catch (error) {
         switchButton.disabled = false;
-        new import_obsidian4.Notice(gitFailureNotice(error, "branch"), 7e3);
+        new import_obsidian5.Notice(gitFailureNotice(error, "branch"), 7e3);
       }
     });
     const graphEl = htmlEl(section, "div", "vvc-graph");
@@ -15603,7 +16700,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
       htmlEl(top, "div", "vvc-history-subject", entry.subject || "(no commit message)");
       const actions = htmlEl(top, "div", "vvc-graph-row-actions");
       const viewMessage = buttonEl(actions, "", "vvc-icon-button vvc-start-button vvc-view-commit-button");
-      (0, import_obsidian4.setIcon)(viewMessage, "message-square-text");
+      (0, import_obsidian5.setIcon)(viewMessage, "message-square-text");
       viewMessage.title = "View full message";
       viewMessage.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -15618,7 +16715,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
       const start = buttonEl(actions, "Start Here", "vvc-link-button vvc-start-button");
       start.addEventListener("click", async () => {
         if (!await this.plugin.git.isClean()) {
-          new import_obsidian4.Notice("Commit the current changes before starting from a historical version.", 6e3);
+          new import_obsidian5.Notice("Commit the current changes before starting from a historical version.", 6e3);
           return;
         }
         new StartFromVersionModal(this.plugin, entry).open();
@@ -15742,7 +16839,7 @@ var VersionControlView = class extends import_obsidian4.ItemView {
     if (!laneRow.entry.parents.trim()) node.classList.add("is-root");
   }
 };
-var VaultVersionControlSettingTab = class extends import_obsidian4.PluginSettingTab {
+var VaultVersionControlSettingTab = class extends import_obsidian5.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -15752,7 +16849,7 @@ var VaultVersionControlSettingTab = class extends import_obsidian4.PluginSetting
     container.replaceChildren();
     const heading2 = htmlEl(container, "h2", "vvc-settings-heading", "Vault Version Control");
     htmlEl(heading2, "span", "vvc-settings-version", `v${this.plugin.manifest.version}`);
-    new import_obsidian4.Setting(container).setName("Git executable").setDesc("Auto detect is recommended. Use Custom only when you need a specific Git installation.").addDropdown((dropdown) => {
+    new import_obsidian5.Setting(container).setName("Git executable").setDesc("Auto detect is recommended. Use Custom only when you need a specific Git installation.").addDropdown((dropdown) => {
       dropdown.addOption("auto", "Auto detect (recommended)").addOption("custom", "Custom").setValue(this.plugin.settings.gitMode).onChange(async (value) => {
         this.plugin.settings.gitMode = value;
         this.plugin.git.invalidateDetection();
@@ -15762,7 +16859,7 @@ var VaultVersionControlSettingTab = class extends import_obsidian4.PluginSetting
       });
     });
     if (this.plugin.settings.gitMode === "custom") {
-      new import_obsidian4.Setting(container).setName("Custom Git executable").setDesc("Executable name or full path, for example /opt/homebrew/bin/git.").addText((text) => {
+      new import_obsidian5.Setting(container).setName("Custom Git executable").setDesc("Executable name or full path, for example /opt/homebrew/bin/git.").addText((text) => {
         text.setPlaceholder("/path/to/git").setValue(this.plugin.settings.gitExecutable).onChange(async (value) => {
           this.plugin.settings.gitExecutable = value.trim();
           this.plugin.git.invalidateDetection();
@@ -15775,9 +16872,9 @@ var VaultVersionControlSettingTab = class extends import_obsidian4.PluginSetting
             this.plugin.git.invalidateDetection();
             const environment = await this.plugin.git.detectGit(true);
             if (environment.available) {
-              new import_obsidian4.Notice(`Git is available: ${environment.resolvedPath || environment.executable}`);
+              new import_obsidian5.Notice(`Git is available: ${environment.resolvedPath || environment.executable}`);
             } else {
-              new import_obsidian4.Notice(environment.message || "Custom Git is unavailable.", 7e3);
+              new import_obsidian5.Notice(environment.message || "Custom Git is unavailable.", 7e3);
             }
             this.display();
             await this.plugin.refreshVersionControlNow();
@@ -15858,13 +16955,13 @@ var VaultVersionControlSettingTab = class extends import_obsidian4.PluginSetting
     );
     const overrideFields = htmlEl(identityOptions, "div", "vvc-identity-fields");
     overrideFields.hidden = this.plugin.settings.identityMode !== "vault";
-    new import_obsidian4.Setting(overrideFields).setName("Name").addText((text) => {
+    new import_obsidian5.Setting(overrideFields).setName("Name").addText((text) => {
       text.setPlaceholder("Your name").setValue(this.plugin.settings.authorName).onChange(async (value) => {
         this.plugin.settings.authorName = value;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian4.Setting(overrideFields).setName("Email").addText((text) => {
+    new import_obsidian5.Setting(overrideFields).setName("Email").addText((text) => {
       text.setPlaceholder("you@example.com").setValue(this.plugin.settings.authorEmail).onChange(async (value) => {
         this.plugin.settings.authorEmail = value;
         await this.plugin.saveSettings();
@@ -15931,19 +17028,19 @@ var VaultVersionControlSettingTab = class extends import_obsidian4.PluginSetting
         "vvc-settings-section-copy",
         "Vault Version Control is free to use. If you find it useful, you can support its continued development."
       );
-      new import_obsidian4.Setting(supportSection).setName(funding.label).setDesc("Optional support. Opens in your system's default browser.").addButton((button) => {
+      new import_obsidian5.Setting(supportSection).setName(funding.label).setDesc("Optional support. Opens in your system's default browser.").addButton((button) => {
         button.setButtonText("Open in browser").onClick(async () => {
           try {
             await this.plugin.openFundingPage(funding.url);
           } catch (error) {
-            new import_obsidian4.Notice(error instanceof Error ? error.message : "Unable to open funding page.", 7e3);
+            new import_obsidian5.Notice(error instanceof Error ? error.message : "Unable to open funding page.", 7e3);
           }
         });
       });
     }
   }
 };
-var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
+var VaultVersionControlPlugin = class extends import_obsidian5.Plugin {
   constructor() {
     super(...arguments);
     this.settings = DEFAULT_SETTINGS;
@@ -15976,7 +17073,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       revision: () => this.attachmentRevision,
       isPreview: (name2) => this.isHistoryPreviewFilePath(name2),
       checkReady: () => {
-        if (this.unloaded || this.repositoryInitializationPromise || this.git.isNetworkBusy() || fs6.existsSync(path4.join(root, ".vvc-remote-import-pending")) || fs6.existsSync(path4.join(root, ".git", "vvc-import-pending"))) {
+        if (this.unloaded || this.repositoryInitializationPromise || this.git.isNetworkBusy() || fs8.existsSync(path6.join(root, ".vvc-remote-import-pending")) || fs8.existsSync(path6.join(root, ".git", "vvc-import-pending"))) {
           throw new Error("Wait for repository operations to finish before checking attachments.");
         }
         assertNoUnsavedMarkdownViews(this.app, root);
@@ -15984,8 +17081,8 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     };
   }
   localizeAttachments(file) {
-    if (file instanceof import_obsidian4.TFile && (!isMarkdownPath(file.path) || this.isHistoryPreviewFilePath(file.path))) {
-      new import_obsidian4.Notice("Choose a saved Markdown note.");
+    if (file instanceof import_obsidian5.TFile && (!isMarkdownPath(file.path) || this.isHistoryPreviewFilePath(file.path))) {
+      new import_obsidian5.Notice("Choose a saved Markdown note.");
       return;
     }
     this.manageAttachments(file);
@@ -15993,7 +17090,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
   // An explicit null opens remote attachments for the entire vault.
   manageAttachments(remoteSource) {
     if (this.attachmentBatch.active) {
-      new import_obsidian4.Notice("An attachment task is already running.");
+      new import_obsidian5.Notice("An attachment task is already running.");
       return;
     }
     this.attachmentModal?.close();
@@ -16023,7 +17120,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       undo.title = "Undo this Ignore from Git action";
       undo.setAttribute("aria-label", "Undo last Ignore from Git action");
     }
-    const notice = new import_obsidian4.Notice(content2, 8500);
+    const notice = new import_obsidian5.Notice(content2, 8500);
     if (undo) {
       undo.addEventListener("click", async (event) => {
         event.stopPropagation();
@@ -16033,15 +17130,15 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
           await this.git.undoLastIgnore(result.undoId);
         } catch (error) {
           undo.disabled = false;
-          new import_obsidian4.Notice(error instanceof Error ? error.message : "Unable to undo Ignore safely.", 8e3);
+          new import_obsidian5.Notice(error instanceof Error ? error.message : "Unable to undo Ignore safely.", 8e3);
           return;
         }
         notice.hide();
-        new import_obsidian4.Notice("Ignore undone. Local files kept.");
+        new import_obsidian5.Notice("Ignore undone. Local files kept.");
         try {
           await this.refreshVersionControlNow();
         } catch {
-          new import_obsidian4.Notice("Ignore was undone, but the Git status view could not refresh.", 8e3);
+          new import_obsidian5.Notice("Ignore was undone, but the Git status view could not refresh.", 8e3);
         }
       });
     }
@@ -16057,7 +17154,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       this.showIgnoreResult(result);
       await this.refreshVersionControlNow();
     } catch (error) {
-      new import_obsidian4.Notice(error instanceof Error ? error.message : "Unable to ignore path.", 7e3);
+      new import_obsidian5.Notice(error instanceof Error ? error.message : "Unable to ignore path.", 7e3);
     }
   }
   async onload() {
@@ -16110,6 +17207,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
         await this.refreshVersionControlNow(true);
       }
     });
+    registerImageMenu(this, () => this.attachmentHost());
     this.registerDomEvent(document, "contextmenu", (event) => {
       this.lastContextMenuPoint = { x: event.clientX, y: event.clientY };
     }, true);
@@ -16137,8 +17235,8 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     }, true);
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        const isFolder = file instanceof import_obsidian4.TFolder;
-        if (!(file instanceof import_obsidian4.TFile) && !isFolder) return;
+        const isFolder = file instanceof import_obsidian5.TFolder;
+        if (!(file instanceof import_obsidian5.TFile) && !isFolder) return;
         if (isFolder) {
           menu.addItem((item) => item.setTitle("Localize remote attachments in folder\u2026").setIcon("download").onClick(() => this.localizeAttachments(file)));
           if (file.path && file.path !== "/" && this.git.hasLocalRepository()) {
@@ -16194,7 +17292,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       this.registerEvent(this.app.vault.on("create", refresh));
       this.registerEvent(this.app.vault.on("modify", refresh));
       this.registerEvent(this.app.vault.on("delete", (file) => {
-        if (file instanceof import_obsidian4.TFolder || /\.(md|markdown|canvas|excalidraw)$/i.test(file.path)) this.attachmentRevision++;
+        if (file instanceof import_obsidian5.TFolder || /\.(md|markdown|canvas|excalidraw)$/i.test(file.path)) this.attachmentRevision++;
         this.requestRefresh();
       }));
       this.registerEvent(this.app.vault.on("rename", refresh));
@@ -16368,7 +17466,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       async () => {
         await this.git.stageAll();
         await this.git.commit(initialCommitMessage());
-        new import_obsidian4.Notice("Initial commit created.");
+        new import_obsidian5.Notice("Initial commit created.");
         await this.refreshVersionControlNow();
       }
     ).open();
@@ -16404,7 +17502,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
   openPluginSettings() {
     const setting = this.app.setting;
     if (!setting) {
-      new import_obsidian4.Notice("Open Settings \u2192 Community plugins \u2192 Vault Version Control.");
+      new import_obsidian5.Notice("Open Settings \u2192 Community plugins \u2192 Vault Version Control.");
       return;
     }
     setting.open();
@@ -16458,7 +17556,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     }
     const leaf = this.app.workspace.getRightLeaf(false) || this.app.workspace.getRightLeaf(true);
     if (!leaf) {
-      new import_obsidian4.Notice("Unable to open the Version Control sidebar.");
+      new import_obsidian5.Notice("Unable to open the Version Control sidebar.");
       return;
     }
     await leaf.setViewState({ type: VIEW_TYPE, active: true });
@@ -16489,7 +17587,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     const openPaths = /* @__PURE__ */ new Set();
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const file = leaf.view?.file;
-      if (file instanceof import_obsidian4.TFile) openPaths.add(file.path);
+      if (file instanceof import_obsidian5.TFile) openPaths.add(file.path);
     }
     return openPaths;
   }
@@ -16503,7 +17601,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     }
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const view = leaf.view;
-      if (!(view?.file instanceof import_obsidian4.TFile) || view.file.path !== pathValue) continue;
+      if (!(view?.file instanceof import_obsidian5.TFile) || view.file.path !== pathValue) continue;
       const container = view.containerEl;
       if (!container) continue;
       const markerRoot = container.closest(".workspace-leaf-content") || container;
@@ -16557,7 +17655,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       const file = view?.file;
       const container = view?.containerEl;
       if (!container) continue;
-      const isHistoryPreview = file instanceof import_obsidian4.TFile && this.historyPreviewPaths.has(file.path);
+      const isHistoryPreview = file instanceof import_obsidian5.TFile && this.historyPreviewPaths.has(file.path);
       if (isHistoryPreview) continue;
       const markerRoot = container.closest(".workspace-leaf-content") || container;
       markerRoot.classList.remove("vvc-history-preview-view");
@@ -16602,7 +17700,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     if (!info) return;
     try {
       const file = this.app.vault.getAbstractFileByPath(pathValue);
-      if (file !== info.file || !(file instanceof import_obsidian4.TFile)) return;
+      if (file !== info.file || !(file instanceof import_obsidian5.TFile)) return;
       assertNoUnsavedMarkdownViews(this.app, this.git.vaultPath, /* @__PURE__ */ new Set([pathValue]));
       const current = this.git.captureWorkingFileSnapshot(pathValue);
       if (JSON.stringify(current) !== JSON.stringify(info.snapshot)) return;
@@ -16614,7 +17712,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
   closeHistoryPreviewLeaves() {
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const file = leaf.view?.file;
-      if (!(file instanceof import_obsidian4.TFile) || !this.historyPreviewPaths.has(file.path)) continue;
+      if (!(file instanceof import_obsidian5.TFile) || !this.historyPreviewPaths.has(file.path)) continue;
       const info = this.historyPreviewInfo.get(file.path);
       try {
         assertNoUnsavedMarkdownViews(this.app, this.git.vaultPath, /* @__PURE__ */ new Set([file.path]));
@@ -16671,29 +17769,29 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     if (typeof adapter?.getBasePath !== "function") {
       throw new Error("The current Vault does not expose a local filesystem path.");
     }
-    return path4.resolve(adapter.getBasePath());
+    return path6.resolve(adapter.getBasePath());
   }
   vaultRelativePathForAbsolutePath(absolutePath) {
-    const basePath = fs6.realpathSync(this.vaultBasePath());
-    const resolved = path4.join(fs6.realpathSync(path4.dirname(absolutePath)), path4.basename(absolutePath));
-    const relative2 = path4.relative(basePath, resolved);
+    const basePath = fs8.realpathSync(this.vaultBasePath());
+    const resolved = path6.join(fs8.realpathSync(path6.dirname(absolutePath)), path6.basename(absolutePath));
+    const relative2 = path6.relative(basePath, resolved);
     if (!relative2 || relative2 === ".") return null;
-    if (relative2 === ".." || relative2.startsWith(`..${path4.sep}`) || path4.isAbsolute(relative2)) return null;
-    return relative2.split(path4.sep).join("/");
+    if (relative2 === ".." || relative2.startsWith(`..${path6.sep}`) || path6.isAbsolute(relative2)) return null;
+    return relative2.split(path6.sep).join("/");
   }
   sameFilesystemPath(left, right) {
     const resolve = (value) => {
       try {
-        return fs6.realpathSync(value);
+        return fs8.realpathSync(value);
       } catch (error) {
         if (error?.code !== "ENOENT") throw error;
-        return path4.join(fs6.realpathSync(path4.dirname(value)), path4.basename(value));
+        return path6.join(fs8.realpathSync(path6.dirname(value)), path6.basename(value));
       }
     };
     const a = resolve(left), b = resolve(right);
     if (a === b || process.platform === "win32" && a.toLowerCase() === b.toLowerCase()) return true;
     try {
-      const sa = fs6.statSync(left), sb = fs6.statSync(right);
+      const sa = fs8.statSync(left), sb = fs8.statSync(right);
       return sa.ino !== 0 && sa.dev === sb.dev && sa.ino === sb.ino;
     } catch (error) {
       if (error?.code !== "ENOENT") throw error;
@@ -16701,23 +17799,23 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     }
   }
   async writeHistoricalCopyAtomic(absolute, bytes, expected) {
-    const temp = path4.join(path4.dirname(absolute), `.vvc-copy-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
-    const handle = await fs6.promises.open(temp, "wx", expected.mode ?? 420);
+    const temp = path6.join(path6.dirname(absolute), `.vvc-copy-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.tmp`);
+    const handle = await fs8.promises.open(temp, "wx", expected.mode ?? 420);
     try {
-      await fs6.promises.writeFile(handle, bytes);
+      await fs8.promises.writeFile(handle, bytes);
       await handle.sync();
       if (JSON.stringify(snapshotRegularFile(absolute)) !== JSON.stringify(expected)) {
         throw new Error("Save target changed. Choose the file again.");
       }
-      if (expected.exists) fs6.renameSync(temp, absolute);
+      if (expected.exists) fs8.renameSync(temp, absolute);
       else {
-        fs6.linkSync(temp, absolute);
-        fs6.unlinkSync(temp);
+        fs8.linkSync(temp, absolute);
+        fs8.unlinkSync(temp);
       }
     } finally {
       await handle.close();
       try {
-        fs6.unlinkSync(temp);
+        fs8.unlinkSync(temp);
       } catch (error) {
         if (error?.code !== "ENOENT") console.warn("Retained historical copy temp", temp, error);
       }
@@ -16740,10 +17838,10 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
   }
   async saveHistoricalCopyAs(previewPath, sourcePath, entry) {
     const basePath = this.vaultBasePath();
-    const sourceAbsolutePath = path4.resolve(basePath, ...sourcePath.split("/"));
-    const previewAbsolutePath = path4.resolve(basePath, ...previewPath.split("/"));
-    const sourceDirectory = path4.dirname(sourceAbsolutePath);
-    const defaultPath = path4.join(sourceDirectory, this.historyCopyDefaultFileName(sourcePath, entry));
+    const sourceAbsolutePath = path6.resolve(basePath, ...sourcePath.split("/"));
+    const previewAbsolutePath = path6.resolve(basePath, ...previewPath.split("/"));
+    const sourceDirectory = path6.dirname(sourceAbsolutePath);
+    const defaultPath = path6.join(sourceDirectory, this.historyCopyDefaultFileName(sourcePath, entry));
     const remote = this.nativeSaveDialog();
     const options = {
       title: "Save a copy as...",
@@ -16756,21 +17854,21 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       const currentWindow = typeof remote.getCurrentWindow === "function" ? remote.getCurrentWindow() : null;
       const result = currentWindow ? await remote.dialog.showSaveDialog(currentWindow, options) : await remote.dialog.showSaveDialog(options);
       if (!result || result.canceled || !result.filePath) return;
-      let targetAbsolutePath = path4.resolve(String(result.filePath));
-      const extension = path4.extname(targetAbsolutePath);
+      let targetAbsolutePath = path6.resolve(String(result.filePath));
+      const extension = path6.extname(targetAbsolutePath);
       if (!extension) {
         const sourceExtension = /\.(markdown|md)$/i.exec(sourcePath)?.[0] || ".md";
         targetAbsolutePath += sourceExtension;
       } else if (!/\.(markdown|md)$/i.test(targetAbsolutePath)) {
-        new import_obsidian4.Notice("Historical Markdown copies must use a .md or .markdown extension.");
+        new import_obsidian5.Notice("Historical Markdown copies must use a .md or .markdown extension.");
         return;
       }
       if (this.sameFilesystemPath(targetAbsolutePath, sourceAbsolutePath)) {
-        new import_obsidian4.Notice('Choose a different file from the current working file. Use "Use this version" to replace it.');
+        new import_obsidian5.Notice('Choose a different file from the current working file. Use "Use this version" to replace it.');
         return;
       }
       if (this.sameFilesystemPath(targetAbsolutePath, previewAbsolutePath)) {
-        new import_obsidian4.Notice("Choose a different file from the temporary historical preview.");
+        new import_obsidian5.Notice("Choose a different file from the temporary historical preview.");
         return;
       }
       const expected = snapshotRegularFile(targetAbsolutePath);
@@ -16787,7 +17885,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       }
       if (vaultRelativePath) {
         const existing = this.app.vault.getAbstractFileByPath(vaultRelativePath);
-        if (existing instanceof import_obsidian4.TFile) {
+        if (existing instanceof import_obsidian5.TFile) {
           assertNoUnsavedMarkdownViews(this.app, basePath, /* @__PURE__ */ new Set([vaultRelativePath]));
           await this.app.vault.modify(existing, content2);
           targetFile = existing;
@@ -16797,7 +17895,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
           const slash = vaultRelativePath.lastIndexOf("/");
           const parentPath = slash >= 0 ? vaultRelativePath.slice(0, slash) : "";
           const parent = parentPath ? this.app.vault.getAbstractFileByPath(parentPath) : this.app.vault.getRoot();
-          if (parent instanceof import_obsidian4.TFolder) {
+          if (parent instanceof import_obsidian5.TFolder) {
             targetFile = await this.app.vault.create(vaultRelativePath, content2);
           } else {
             await this.writeHistoricalCopyAtomic(targetAbsolutePath, blob, expected);
@@ -16811,9 +17909,9 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
         await leaf.openFile(targetFile);
         await this.app.workspace.revealLeaf(leaf);
       }
-      new import_obsidian4.Notice(`Saved historical copy: ${targetAbsolutePath}`);
+      new import_obsidian5.Notice(`Saved historical copy: ${targetAbsolutePath}`);
     } catch (error) {
-      new import_obsidian4.Notice(error instanceof Error ? error.message : String(error));
+      new import_obsidian5.Notice(error instanceof Error ? error.message : String(error));
     }
   }
   async restoreFileFromHistory(filePath, entry) {
@@ -16826,7 +17924,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     const tracked = expected.git.index;
     const execute = async () => {
       await this.git.restoreFile(filePath, entry, expected);
-      new import_obsidian4.Notice(`Using ${filePath} from ${entry.shortHash}.`);
+      new import_obsidian5.Notice(`Using ${filePath} from ${entry.shortHash}.`);
       await this.refreshVersionControlNow();
     };
     if (dirty || expected.file.exists && !tracked) {
@@ -16870,12 +17968,12 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
     try {
       await this.openDiffView(left, right);
     } catch (error) {
-      new import_obsidian4.Notice(gitFailureNotice(error, "diff"), 7e3);
+      new import_obsidian5.Notice(gitFailureNotice(error, "diff"), 7e3);
     }
   }
   async compareFileWith(first) {
     if (!isTextFile(first)) {
-      new import_obsidian4.Notice("Only text files can be compared.");
+      new import_obsidian5.Notice("Only text files can be compared.");
       return;
     }
     const second = await this.chooseTextFile(first.path);
@@ -16885,7 +17983,7 @@ var VaultVersionControlPlugin = class extends import_obsidian4.Plugin {
       const right = workingTreeDiffSource(second.path);
       await this.openDiffView(left, right);
     } catch (error) {
-      new import_obsidian4.Notice(gitFailureNotice(error, "diff"), 7e3);
+      new import_obsidian5.Notice(gitFailureNotice(error, "diff"), 7e3);
     }
   }
 };
