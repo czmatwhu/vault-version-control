@@ -1,3 +1,4 @@
+/// <reference path="./vendor/@types/node/index.d.ts" />
 // Standalone type-resolution check. This file is never bundled or executed.
 import { lstatSync } from "fs";
 import { join } from "path";

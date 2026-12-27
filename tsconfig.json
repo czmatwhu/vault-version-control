@@ -3,6 +3,8 @@
     "target": "ES2020",
     "module": "CommonJS",
     "moduleResolution": "Node",
+    "typeRoots": ["./vendor/@types", "./node_modules/@types"],
+    "paths": { "undici-types": ["./vendor/undici-types/index.d.ts"] },
     "noEmit": true,
     "skipLibCheck": true
   },
