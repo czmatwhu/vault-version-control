@@ -10642,7 +10642,8 @@ var AttachmentManagerModal = class extends import_obsidian9.Modal {
     if (this.running) this.host.batch.cancel();
     this.dismissed?.();
   }
-  header(label) {
+  header(label, progress = false) {
+    this.modalEl.classList.toggle("vvc-attachment-progress", progress);
     const root = this.contentEl;
     root.replaceChildren();
     el(root, "h2", "vvc-modal-title", label);
@@ -10695,7 +10696,7 @@ var AttachmentManagerModal = class extends import_obsidian9.Modal {
   }
   busy(title2) {
     this.running = true;
-    const root = this.header(title2);
+    const root = this.header(title2, true);
     const meter = el(root, "progress", "vvc-bulk-progress");
     meter.setAttribute("aria-label", title2);
     const update = taskProgress(root, this.host.batch);

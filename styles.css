@@ -2303,7 +2303,7 @@ label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
   max-height: 92vh;
   padding: 16px 20px;
 }
-.modal.vvc-attachment-manager:has(.modal-content > .vvc-bulk-progress) {
+.modal.vvc-attachment-manager.vvc-attachment-progress {
   width: min(460px, 94vw);
 }
 .vvc-attachment-manager .vvc-bulk-progress + [role="status"] {
