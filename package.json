@@ -1,0 +1,9 @@
+{
+  "name": "node-declaration-preview",
+  "private": true,
+  "description": "Isolated compiler fixture for branch scans only. Not a plugin build.",
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "22.20.8"
+  }
+}
