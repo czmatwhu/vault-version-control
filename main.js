@@ -2769,7 +2769,7 @@ var os = __toESM(require("os"));
 var crypto2 = __toESM(require("crypto"));
 
 // src/attachments/CleanupNotice.ts
-var import_obsidian3 = require("obsidian");
+var import_obsidian4 = require("obsidian");
 
 // src/attachments/CleanupHistory.ts
 var bufferApi = __toESM(require("buffer"));
@@ -7373,6 +7373,9 @@ var EncodingMode;
   EncodingMode2[EncodingMode2["Text"] = 4] = "Text";
 })(EncodingMode || (EncodingMode = {}));
 
+// src/attachments/ImageEdits.ts
+var import_obsidian2 = require("obsidian");
+
 // src/attachments/RemoteLinks.ts
 var pathApi = __toESM(require("path"));
 
@@ -7381,7 +7384,7 @@ var fs = __toESM(require("fs"));
 var attachmentPattern = /\.(png|jpe?g|gif|webp|bmp|svg|avif|heic|pdf|mp3|m4a|ogg|wav|flac|webm|mp4|mov|mkv|ogv|3gp)$/i;
 var imageExtensions = ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"];
 function remoteType(name2) {
-  const ext = /\.([^.\/]+)$/.exec(name2)?.[1].toLowerCase();
+  const ext = /\.([^./]+)$/.exec(name2)?.[1].toLowerCase();
   return ext === "pdf" ? "pdf" : ext && imageExtensions.includes(ext) ? "image" : null;
 }
 function visiblePath(host, name2) {
@@ -7506,7 +7509,7 @@ function checkPaint(name2, value) {
   const v = value.trim();
   if (!presentation.has(name2)) reject();
   if (/^[a-zA-Z0-9#.,% +_-]+$/.test(v)) return;
-  if (/^(?:rgb|hsl)a?\([0-9.,% +\/-]+\)$/i.test(v)) return;
+  if (/^(?:rgb|hsl)a?\([0-9.,% +/-]+\)$/i.test(v)) return;
   if (["fill", "stroke", "clip-path"].includes(name2) && /^url\(#[a-zA-Z_][\w.-]*\)$/.test(v)) return;
   reject();
 }
@@ -7571,7 +7574,7 @@ function checkRemote(url) {
 }
 var publicLookup = (host, options, done) => {
   const fail = (error) => done(error, void 0);
-  dns.lookup(host, { all: true, verbatim: true }, (err, records) => {
+  dns.lookup(host, { all: true, order: "verbatim" }, (err, records) => {
     if (err || !records?.length) {
       fail(err?.code === "EAI_AGAIN" ? new RetryDownload("Temporary DNS failure.") : new DownloadProblem("DNS lookup failed. Check the host and network."));
       return;
@@ -7829,7 +7832,7 @@ function remoteLinks(text) {
 }
 function localTarget(source2, target, link) {
   if (link.wiki) {
-    if (/[\[\]#|^]/.test(target)) throw new Error("Cannot safely encode this Wiki link.");
+    if (/[[\]#|^]/.test(target)) throw new Error("Cannot safely encode this Wiki link.");
     return target + link.fragment;
   }
   const relative3 = posix2.relative("/" + posix2.dirname(source2), "/" + target);
@@ -8078,7 +8081,7 @@ async function editNotes(host, patches, restore, signal, commit) {
   const changes = [];
   for (const patch of patches) {
     const file = vault.getAbstractFileByPath(patch.name);
-    if (!file || signal.aborted) throw new Error("Missing note or cancelled.");
+    if (!(file instanceof import_obsidian2.TFile) || signal.aborted) throw new Error("Missing note or cancelled.");
     const stamp = safeNote(host, patch.name);
     const text = await vault.read(file);
     if (isDrawing(file.path, text)) throw new Error("Drawing notes are protected.");
@@ -8752,7 +8755,7 @@ var CleanupHistory = class {
 };
 
 // src/attachments/controls.ts
-var import_obsidian2 = require("obsidian");
+var import_obsidian3 = require("obsidian");
 function el(parent, tag, cls = "", label = "") {
   const node = createEl(tag);
   node.className = cls;
@@ -8866,12 +8869,12 @@ function pagedList(root, items, options) {
 }
 function openNote(app, name2, close) {
   const file = app.vault.getAbstractFileByPath(name2);
-  if (!(file instanceof import_obsidian2.TFile)) {
-    new import_obsidian2.Notice("Note unavailable. Rescan.");
+  if (!(file instanceof import_obsidian3.TFile)) {
+    new import_obsidian3.Notice("Note unavailable. Rescan.");
     return;
   }
   close();
-  void app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian2.Notice("Could not open the note."));
+  void app.workspace.getLeaf("tab").openFile(file).catch(() => new import_obsidian3.Notice("Could not open the note."));
 }
 
 // src/attachments/CleanupNotice.ts
@@ -8900,14 +8903,14 @@ function cleanupNotice(host, batch, message, refreshed) {
       await waitForIndex(moved.filter((entry) => !entry.notesOnly).map((entry) => entry.path), false);
       const result = await history.undo(moved, () => {
       });
-      new import_obsidian3.Notice("Restored " + quantity(result.restored.length, "item") + (result.errors.length ? " \xB7 " + result.errors[0] : ""), 8e3);
+      new import_obsidian4.Notice("Restored " + quantity(result.restored.length, "item") + (result.errors.length ? " \xB7 " + result.errors[0] : ""), 8e3);
       notice.hide();
       if (refreshed) {
         await waitForIndex(result.restored, true);
         refreshed();
       }
     } catch (error) {
-      new import_obsidian3.Notice(problem(error));
+      new import_obsidian4.Notice(problem(error));
     } finally {
       notice.hide();
     }
@@ -8916,11 +8919,11 @@ function cleanupNotice(host, batch, message, refreshed) {
     notice.hide();
     host.openTrash();
   });
-  const notice = new import_obsidian3.Notice(fragment, 1e4);
+  const notice = new import_obsidian4.Notice(fragment, 1e4);
 }
 
 // src/attachments/BrokenLinks.ts
-var import_obsidian4 = require("obsidian");
+var import_obsidian5 = require("obsidian");
 var base = (path7) => path7.split("/").pop().normalize("NFC").toLowerCase();
 var BrokenLinks = class {
   constructor(host, history, close, restore) {
@@ -9006,8 +9009,8 @@ var BrokenLinks = class {
   async locate(link) {
     const { vault, workspace, metadataCache } = this.host.app;
     const file = vault.getAbstractFileByPath(link.source);
-    if (!(file instanceof import_obsidian4.TFile)) {
-      new import_obsidian4.Notice("Note unavailable. Rescan.");
+    if (!(file instanceof import_obsidian5.TFile)) {
+      new import_obsidian5.Notice("Note unavailable. Rescan.");
       return;
     }
     const meta2 = metadataCache.getFileCache(file);
@@ -9023,15 +9026,15 @@ var BrokenLinks = class {
     this.close();
     try {
       await workspace.getLeaf("tab").openFile(file, { eState: { line: target?.position.start.line } });
-      if (!target) new import_obsidian4.Notice("Opened note. Exact link position unavailable.");
+      if (!target) new import_obsidian5.Notice("Opened note. Exact link position unavailable.");
     } catch {
-      new import_obsidian4.Notice("Could not open note.");
+      new import_obsidian5.Notice("Could not open note.");
     }
   }
 };
 
 // src/attachments/TrashPanel.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 var kinds = ["Note deletion", "Image cleanup", "Attachment cleanup"];
 var times = ["Last 24 hours", "Last 7 days", "Last 30 days"];
 function displayDate(time) {
@@ -9113,7 +9116,7 @@ var TrashPanel = class {
           const load = () => {
             const result = this.history.load(group);
             if (result.invalid || first.noteBatch && result.records.some((r) => r.noteBatch !== group.length)) {
-              new import_obsidian5.Notice("Batch incomplete or changed. Check Trash.");
+              new import_obsidian6.Notice("Batch incomplete or changed. Check Trash.");
               return;
             }
             return result.records;
@@ -9145,7 +9148,7 @@ var TrashPanel = class {
             if (!records) return;
             const moved = records.filter((r) => r.state === "moved");
             if (!moved.length || first.noteBatch && moved.length !== group.length) {
-              new import_obsidian5.Notice("No complete selection to restore.");
+              new import_obsidian6.Notice("No complete selection to restore.");
               return;
             }
             this.restore(moved);
@@ -9161,7 +9164,7 @@ var TrashPanel = class {
             }));
             const restored2 = records.filter((r) => r.state === "restored" || r.notesOnly && r.state === "moved");
             if (!items.length && !restored2.length) {
-              new import_obsidian5.Notice("No verified records.");
+              new import_obsidian6.Notice("No verified records.");
               return;
             }
             this.purge(items, restored2, "Selected batch");
@@ -9336,9 +9339,9 @@ function folderView(root, controls, rows, options) {
 }
 
 // src/attachments/AttachmentPreview.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 var imagePattern2 = /\.(png|jpe?g|gif|webp|bmp|avif|heic|svg)$/i;
-var ImagePreview = class extends import_obsidian6.Modal {
+var ImagePreview = class extends import_obsidian7.Modal {
   constructor(app, row, context) {
     super(app);
     this.context = context;
@@ -9418,7 +9421,7 @@ function renderAttachment(line, row, host, close, context) {
   const open = () => openNote(app, row.path, close);
   const preview = () => {
     if (app.vault.getAbstractFileByPath(row.path) !== row.file) {
-      new import_obsidian6.Notice("Attachment changed. Rescan.");
+      new import_obsidian7.Notice("Attachment changed. Rescan.");
       return;
     }
     if (imagePattern2.test(name2)) new ImagePreview(app, row, context).open();
@@ -9434,12 +9437,12 @@ function renderAttachment(line, row, host, close, context) {
     image.alt = "";
     image.onerror = () => {
       image.remove();
-      (0, import_obsidian6.setIcon)(thumbnail, "image-off");
+      (0, import_obsidian7.setIcon)(thumbnail, "image-off");
     };
     image.src = app.vault.getResourcePath(row.file);
   } else {
     const icon = /\.pdf$/i.test(name2) ? "file-text" : /\.(mp3|wav|flac|m4a|ogg)$/i.test(name2) ? "music" : /\.(webm|mp4|mov|mkv|ogv|3gp)$/i.test(name2) ? "video" : "image";
-    (0, import_obsidian6.setIcon)(thumbnail, icon);
+    (0, import_obsidian7.setIcon)(thumbnail, icon);
   }
   const info = el(line, "div", "vvc-attachment-path");
   info.title = row.path;
@@ -9464,30 +9467,30 @@ function renderAttachment(line, row, host, close, context) {
     git.setAttribute("aria-label", git.title);
   }
   const menu = action(line, "", () => {
-    const actions = new import_obsidian6.Menu();
+    const actions = new import_obsidian7.Menu();
     actions.addItem((item) => item.setTitle("Open attachment").onClick(open));
     actions.addItem((item) => item.setTitle("Show in system explorer").onClick(() => {
       try {
         if (standaloneStamp(host, row.path) !== row.stamp) throw new Error();
         void revealFile(host.checkedPath(row.path)).catch(() => {
-          new import_obsidian6.Notice("Cannot locate this attachment. Rescan.");
+          new import_obsidian7.Notice("Cannot locate this attachment. Rescan.");
         });
       } catch {
-        new import_obsidian6.Notice("Cannot locate this attachment. Rescan.");
+        new import_obsidian7.Notice("Cannot locate this attachment. Rescan.");
       }
     }));
     actions.addItem((item) => item.setTitle("Copy vault path").onClick(() => {
-      void navigator.clipboard.writeText(row.path).catch(() => new import_obsidian6.Notice("Cannot copy path."));
+      void navigator.clipboard.writeText(row.path).catch(() => new import_obsidian7.Notice("Cannot copy path."));
     }));
     const rect = menu.getBoundingClientRect();
     actions.showAtPosition({ x: rect.left, y: rect.bottom });
   }, "vvc-more");
   menu.setAttribute("aria-label", "Actions for " + name2);
-  (0, import_obsidian6.setIcon)(menu, "more-horizontal");
+  (0, import_obsidian7.setIcon)(menu, "more-horizontal");
 }
 
 // src/attachments/RemoteAttachmentPanel.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/attachments/RemoteAttachments.ts
 var fs6 = __toESM(require("fs"));
@@ -9740,7 +9743,7 @@ var RemoteAttachmentPanel = class {
   async task(title2, run) {
     if (this.closed || this.running) return;
     if (this.host.batch.active) {
-      new import_obsidian7.Notice("An attachment task is already running.");
+      new import_obsidian8.Notice("An attachment task is already running.");
       return;
     }
     this.running = true;
@@ -9763,7 +9766,7 @@ var RemoteAttachmentPanel = class {
     await this.task("Scanning remote attachments", async (progress) => {
       const { vault } = this.host.app;
       if (this.source && this.source.path !== this.scopeName) throw new Error("Scope changed. Reopen the command.");
-      const files = this.source instanceof import_obsidian7.TFile ? [this.source] : vault.getFiles().filter((f) => !this.source || this.source.path === "/" || f.path.startsWith(this.source.path + "/"));
+      const files = this.source instanceof import_obsidian8.TFile ? [this.source] : vault.getFiles().filter((f) => !this.source || this.source.path === "/" || f.path.startsWith(this.source.path + "/"));
       const firstScan = !this.plan;
       this.plan = await this.service.scan(files, progress);
       if (this.closed) return;
@@ -9779,7 +9782,7 @@ var RemoteAttachmentPanel = class {
           this.review([...this.selected], true);
           return;
         }
-        new import_obsidian7.Notice("No failed links remain in the original notes.");
+        new import_obsidian8.Notice("No failed links remain in the original notes.");
       }
       if (!retry) for (const item of this.plan.items) {
         const old = previous.get(item.href);
@@ -9797,7 +9800,7 @@ var RemoteAttachmentPanel = class {
       const files = [];
       const missing = this.plan.failures.filter((issue) => {
         const file = vault.getAbstractFileByPath(issue.name);
-        if (!(file instanceof import_obsidian7.TFile)) return true;
+        if (!(file instanceof import_obsidian8.TFile)) return true;
         files.push(file);
         return false;
       });
@@ -9942,7 +9945,7 @@ var RemoteAttachmentPanel = class {
   report(result, items) {
     const summary = `${quantity(result.replacements, "link")} updated in ${quantity(result.updated.length, "note")} \xB7 ${result.created.length} saved \xB7 ${result.reused} reused \xB7 ${quantity(result.issues.length, "issue")}`;
     if (this.closed) {
-      new import_obsidian7.Notice(summary, 1e4);
+      new import_obsidian8.Notice(summary, 1e4);
       return;
     }
     const root = this.page(result.cancelled ? "Download cancelled" : "Download results", true);
@@ -9995,7 +9998,7 @@ var RemoteAttachmentPanel = class {
 };
 
 // src/attachments/AttachmentManagerModal.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/attachments/AttachmentScanner.ts
 var bufferApi2 = __toESM(require("buffer"));
@@ -10532,7 +10535,6 @@ var AttachmentScanner = class {
 function total(rows) {
   return size(rows.reduce((sum, r) => sum + r.size, 0));
 }
-var preferencesKey = "vault-version-control:attachment-view";
 var categories = ["All files", "Orphaned", "Referenced", "Protected", "Uncertain", "Empty folders"];
 function mediaType(row) {
   if (/\.pdf$/i.test(row.path)) return "PDF";
@@ -10540,7 +10542,7 @@ function mediaType(row) {
   if (/\.(webm|mp4|mov|mkv|ogv|3gp)$/i.test(row.path)) return "Video";
   return "Images";
 }
-var AttachmentManagerModal = class extends import_obsidian8.Modal {
+var AttachmentManagerModal = class extends import_obsidian9.Modal {
   constructor(host, dismissed, remoteSource, start) {
     super(host.app);
     this.host = host;
@@ -10585,25 +10587,31 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
   get localState() {
     return this.state(this.category);
   }
-  get storageKey() {
-    return preferencesKey + ":" + JSON.stringify([this.host.root, this.host.app.vault.configDir]);
-  }
   remember() {
-    try {
-      window.localStorage.setItem(this.storageKey, JSON.stringify(this.preferences));
-    } catch {
-    }
+    const { orders, pages, ...view } = this.preferences;
+    void this.host.saveView({ ...view, orders: { ...orders }, pages: { ...pages } }).catch(() => new import_obsidian9.Notice("Cannot save attachment view preferences."));
   }
   loadPreferences() {
-    try {
-      const stored = window.localStorage.getItem(this.storageKey);
-      if (stored) return parseRecord(stored);
-      const { appId } = this.host.app;
-      const legacy = appId && window.localStorage.getItem(appId + "-" + preferencesKey);
-      return legacy ? parseRecord(legacy) : {};
-    } catch {
-      return {};
+    const saved = this.host.readView?.();
+    if (!isRecord(saved)) return {};
+    const orders = {};
+    const pages = {};
+    for (const category of categories) {
+      const order = isRecord(saved.orders) && saved.orders[category];
+      const page = isRecord(saved.pages) && saved.pages[category];
+      if (typeof order === "string") orders[category] = order;
+      if (typeof page === "number" && Number.isSafeInteger(page) && page > 0) pages[category] = page;
     }
+    const section = saved.section;
+    return {
+      compact: saved.compact === true,
+      grouped: saved.grouped === true,
+      thumbnails: saved.thumbnails !== false,
+      section: section === "Remote attachments" || section === "Broken links" || section === "Trash" ? section : "Local files",
+      category: categories.find((c) => c === saved.category),
+      orders,
+      pages
+    };
   }
   invalidate() {
     this.scanRevision = -1;
@@ -10718,7 +10726,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
         }
         for (const folder of this.scanner.emptyFolders())
           if (oldFolders.get(folder.path) === folder.identity) this.folderSelection.add(folder);
-        if (previous.size > this.selected.size) new import_obsidian8.Notice("Changed or protected files were removed from the selection.");
+        if (previous.size > this.selected.size) new import_obsidian9.Notice("Changed or protected files were removed from the selection.");
       }
       if (!this.selected.size) this.selectedOnly = false;
       if (retry) {
@@ -10727,7 +10735,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
         this.states.delete(this.category);
         this.selectedOnly = false;
         for (const row of this.rows) if (retry.has(row.path) && row.category === "Orphaned") this.selected.add(row);
-        new import_obsidian8.Notice(`${this.selected.size} of ${retry.size} remaining files still eligible. Review before moving.`);
+        new import_obsidian9.Notice(`${this.selected.size} of ${retry.size} remaining files still eligible. Review before moving.`);
       }
       if (!this.closed) this.preview();
     } catch (e) {
@@ -11044,7 +11052,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       const { removed, skipped } = await this.scanner.cleanFolders(items, this.busy("Checking empty folders"));
       const title2 = `Removed ${removed.length} of ${quantity(items.length, "empty folder")}`;
       if (this.closed) {
-        new import_obsidian8.Notice(title2);
+        new import_obsidian9.Notice(title2);
         return;
       }
       const root = this.header(title2);
@@ -11056,7 +11064,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       action(footer, "Done", () => this.close(), "mod-cta");
     } catch (e) {
       if (!this.closed) {
-        new import_obsidian8.Notice(problem(e));
+        new import_obsidian9.Notice(problem(e));
         this.preview();
       }
     } finally {
@@ -11117,7 +11125,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       action(footer, "Move to trash (" + ready.length + ")", () => void this.move(ready), "mod-warning").disabled = !ready.length;
     } catch (e) {
       if (!this.closed) {
-        new import_obsidian8.Notice(problem(e));
+        new import_obsidian9.Notice(problem(e));
         this.preview();
       }
     } finally {
@@ -11192,7 +11200,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       const result = await this.scanner.history.purge(items, restored, this.busy("Verifying trash"));
       const message = !items.length ? quantity(result.cleared, "record") + " cleared" : `Deleted ${result.removed} of ${items.length} files \xB7 ${size(result.bytes)} \xB7 ${result.cleared} records cleared`;
       if (this.closed) {
-        new import_obsidian8.Notice(message);
+        new import_obsidian9.Notice(message);
         return;
       }
       const root = this.header(message);
@@ -11205,7 +11213,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       action(root, "Back to Trash", () => this.history());
     } catch (e) {
       if (!this.closed) {
-        new import_obsidian8.Notice(problem(e));
+        new import_obsidian9.Notice(problem(e));
         this.history();
       }
     } finally {
@@ -11243,7 +11251,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       const { restored, errors } = await this.scanner.history.undo(entries, this.busy("Checking trash copies"));
       const message = `Restored ${restored.length} of ${entries.length}`;
       if (this.closed) {
-        new import_obsidian8.Notice(message, 1e4);
+        new import_obsidian9.Notice(message, 1e4);
         return;
       }
       const root = this.header(message);
@@ -11254,7 +11262,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       action(footer, "Trash", () => this.history());
       action(footer, "Rescan", () => void this.scan());
     } catch (e) {
-      new import_obsidian8.Notice(problem(e));
+      new import_obsidian9.Notice(problem(e));
       if (!this.closed) this.history();
     } finally {
       this.running = false;
@@ -11276,7 +11284,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
         });
       }
       if (this.closed) {
-        if (!result.moved.length || result.error) new import_obsidian8.Notice(summary, 1e4);
+        if (!result.moved.length || result.error) new import_obsidian9.Notice(summary, 1e4);
         return;
       }
       const root = this.header(result.error ? "Cleanup stopped" : "Cleanup complete");
@@ -11295,7 +11303,7 @@ var AttachmentManagerModal = class extends import_obsidian8.Modal {
       action(footer, "Rescan", () => void this.scan());
       action(footer, "Done", () => this.close(), "mod-cta");
     } catch (e) {
-      new import_obsidian8.Notice(problem(e));
+      new import_obsidian9.Notice(problem(e));
       if (!this.closed) this.preview();
     } finally {
       this.running = false;
@@ -11351,12 +11359,13 @@ var AttachmentBatch = class {
 };
 
 // main.ts
-var import_obsidian11 = require("obsidian");
+var import_obsidian13 = require("obsidian");
 
 // src/attachments/ImageMenu.ts
-var import_obsidian9 = require("obsidian");
+var import_obsidian11 = require("obsidian");
 
 // src/attachments/ImageCleanup.ts
+var import_obsidian10 = require("obsidian");
 function localImage(host, file, target) {
   if (/^https?:\/\//i.test(target)) return null;
   let name2 = target.split(/[?#]/)[0];
@@ -11428,7 +11437,7 @@ var ImageCleanup = class {
       this.host.checkReady();
       if (move && changes.some((s) => {
         const note = this.host.app.vault.getAbstractFileByPath(s.name);
-        return !note || s.spans.some((span) => localImage(this.host, note, span.target) !== row.file);
+        return !(note instanceof import_obsidian10.TFile) || s.spans.some((span) => localImage(this.host, note, span.target) !== row.file);
       })) throw new Error("Image target changed. Review again.");
       const record = move ? await history.prepare(history.start(), row) : await history.beginNotes(patches);
       batch = record.batch;
@@ -11472,7 +11481,7 @@ function imageContext(host, event) {
   if (!rendered && !editor) return [];
   const view = host.app.workspace.getLeavesOfType("markdown").find((l) => l.view.containerEl.contains(target))?.view;
   const file = view?.file;
-  if (!(file instanceof import_obsidian9.TFile) || !editablePath(host, file.path)) return [];
+  if (!(file instanceof import_obsidian11.TFile) || !editablePath(host, file.path)) return [];
   const text = view.getViewData();
   if (typeof text !== "string") return [];
   const cm = view.editor?.cm;
@@ -11505,7 +11514,7 @@ function imageContext(host, event) {
   }
   return matches;
 }
-var ImageCleanupModal = class extends import_obsidian9.Modal {
+var ImageCleanupModal = class extends import_obsidian11.Modal {
   constructor(host, hits) {
     super(host.app);
     this.host = host;
@@ -11540,7 +11549,7 @@ var ImageCleanupModal = class extends import_obsidian9.Modal {
       const plan = await this.service.review(hit, taskProgress(this.contentEl, this.host.batch));
       if (!this.closed) this.showPlan(plan);
     } catch (e) {
-      new import_obsidian9.Notice(problem(e), 9e3);
+      new import_obsidian11.Notice(problem(e), 9e3);
       this.close();
     } finally {
       this.working = false;
@@ -11619,7 +11628,7 @@ var ImageCleanupModal = class extends import_obsidian9.Modal {
       const batch = await this.service.run(plan, choice);
       cleanupNotice(this.host, batch, choice === "all" ? "Image moved to trash." : "Image reference removed.");
     } catch (e) {
-      new import_obsidian9.Notice(problem(e), 1e4);
+      new import_obsidian11.Notice(problem(e), 1e4);
     } finally {
       this.working = false;
       this.close();
@@ -11635,7 +11644,7 @@ function registerImageMenu(plugin, getHost) {
     menu.addItem((item) => item.setTitle("Clean up image\u2026").setIcon("image-minus").onClick(() => {
       const host = getHost();
       if (host.batch.active) {
-        new import_obsidian9.Notice("An attachment task is already running.");
+        new import_obsidian11.Notice("An attachment task is already running.");
         return;
       }
       new ImageCleanupModal(host, hits).open();
@@ -11660,7 +11669,7 @@ function registerImageMenu(plugin, getHost) {
     if (event.target.closest("img,.image-embed,.internal-embed.is-unresolved")) {
       event.preventDefault();
       event.stopPropagation();
-      const menu = new import_obsidian9.Menu();
+      const menu = new import_obsidian11.Menu();
       add(menu);
       const { file, span } = hits[0];
       const dest = localImage(host, file, span.target);
@@ -11676,7 +11685,7 @@ function registerImageMenu(plugin, getHost) {
     }
     window.setTimeout(() => {
       if (pending !== hits) return;
-      const menu = new import_obsidian9.Menu();
+      const menu = new import_obsidian11.Menu();
       add(menu);
       menu.showAtMouseEvent(event);
     }, 0);
@@ -11684,9 +11693,9 @@ function registerImageMenu(plugin, getHost) {
 }
 
 // src/attachments/NoteMenu.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian12 = require("obsidian");
 var title = "Delete notes and exclusive attachments";
-var DeleteNotesModal = class extends import_obsidian10.Modal {
+var DeleteNotesModal = class extends import_obsidian12.Modal {
   constructor(host, files) {
     super(host.app);
     this.host = host;
@@ -11707,7 +11716,7 @@ var DeleteNotesModal = class extends import_obsidian10.Modal {
   async run(plan) {
     if (this.closed || this.running) return;
     if (this.host.batch.active) {
-      new import_obsidian10.Notice("An attachment task is already running.");
+      new import_obsidian12.Notice("An attachment task is already running.");
       this.close();
       return;
     }
@@ -11724,7 +11733,7 @@ var DeleteNotesModal = class extends import_obsidian10.Modal {
         if (!this.closed) this.confirm(review);
       }
     } catch (error) {
-      if (!this.closed || !/cancelled/i.test(problem(error))) new import_obsidian10.Notice(problem(error), 1e4);
+      if (!this.closed || !/cancelled/i.test(problem(error))) new import_obsidian12.Notice(problem(error), 1e4);
       this.close();
     } finally {
       this.running = false;
@@ -11760,7 +11769,7 @@ var DeleteNotesModal = class extends import_obsidian10.Modal {
   }
 };
 function registerNoteMenu(plugin, getHost) {
-  const eligible = (file) => file instanceof import_obsidian10.TFile && deletableNote(getHost(), file.path);
+  const eligible = (file) => file instanceof import_obsidian12.TFile && deletableNote(getHost(), file.path);
   const open = (files) => new DeleteNotesModal(getHost(), files).open();
   const add = (menu, files) => {
     if (files.length && files.every(eligible)) menu.addItem((item) => item.setTitle(title + "\u2026").setIcon("trash-2").onClick(() => open(files)));
@@ -11861,10 +11870,34 @@ function isHistoryPreviewHeaderTitleTarget(target) {
   if (!(target instanceof Element)) return false;
   return Boolean(target.closest(".vvc-history-preview-view .view-header-title"));
 }
-var DEFAULT_GITIGNORE = `# Obsidian application state and plugins
-.obsidian/
-
-# Obsidian trash
+function configFolders(root, active, remote) {
+  const folders = /* @__PURE__ */ new Set();
+  if (active) folders.add(active);
+  for (const name2 of fs9.readdirSync(root)) {
+    if (/^\.obsidian$/i.test(name2)) folders.add(name2);
+  }
+  if (remote) for (const name2 of remote) {
+    if (/^\.obsidian(?:\/|$)/i.test(name2)) folders.add(name2.split("/")[0]);
+  }
+  return [...folders].sort();
+}
+function inConfig(name2, folder) {
+  const key2 = name2.normalize("NFD").toLowerCase();
+  const root = folder.normalize("NFD").toLowerCase();
+  return key2 === root || key2.startsWith(root + "/");
+}
+function defaultIgnoresFor(folders, tracked = []) {
+  const rules = folders.filter((folder) => !tracked.includes(folder)).map((folder) => exactGitIgnoreRule(folder, true).slice(1));
+  return (rules.length ? "# Obsidian application state and plugins\n" + rules.join("\n") + "\n\n" : "") + DEFAULT_GITIGNORE;
+}
+function hasControl(value) {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 32 || code === 127) return true;
+  }
+  return false;
+}
+var DEFAULT_GITIGNORE = `# Obsidian trash
 .trash/
 
 # macOS
@@ -12091,7 +12124,7 @@ function checkedRemoteSymlinkTarget(name2, blob, plan) {
     reject2("the link target is empty, too long, or contains a NUL byte");
   }
   const target = blob.toString("utf8");
-  if (!Buffer.from(target, "utf8").equals(blob) || /[\u0000-\u001f\u007f]/.test(target)) {
+  if (!Buffer.from(target, "utf8").equals(blob) || hasControl(target)) {
     reject2("the link target is not a valid UTF-8 path");
   }
   if (path6.posix.isAbsolute(target) || path6.win32.isAbsolute(target)) {
@@ -12118,7 +12151,7 @@ function checkedRemoteSymlinkTarget(name2, blob, plan) {
   if (root === ".git" || resolved.toLowerCase() === ".vvc-remote-import-pending") {
     reject2(`target ${JSON.stringify(resolved)} accesses protected Git metadata`);
   }
-  if (root === ".obsidian") {
+  if (/^\.obsidian$/i.test(root) || plan.configDirs.some((folder) => inConfig(resolved, folder))) {
     reject2(`target ${JSON.stringify(resolved)} accesses protected Obsidian settings`);
   }
   if (plan.symlinkFiles.includes(resolved)) {
@@ -12129,7 +12162,7 @@ function checkedRemoteSymlinkTarget(name2, blob, plan) {
   }
   return { target, resolved };
 }
-function inspectRemoteImportTree(vaultRoot, treeOutput) {
+function inspectRemoteImportTree(vaultRoot, treeOutput, configDir) {
   const remoteFiles = /* @__PURE__ */ new Map();
   const remoteKeys = /* @__PURE__ */ new Map();
   const localFiles = /* @__PURE__ */ new Map();
@@ -12139,7 +12172,7 @@ function inspectRemoteImportTree(vaultRoot, treeOutput) {
     throw new Error(`Unsupported or unsafe remote import path: ${JSON.stringify(name2)}`);
   };
   const assertPath = (name2) => {
-    if (!name2 || name2.length > 2048 || name2.startsWith("/") || name2.includes("\\") || name2 === ".vvc-remote-import-pending" || /[\u0000-\u001f\u007f<>:"|?*]/.test(name2)) pathError(name2);
+    if (!name2 || name2.length > 2048 || name2.startsWith("/") || name2.includes("\\") || name2 === ".vvc-remote-import-pending" || hasControl(name2) || /[<>:"|?*]/.test(name2)) pathError(name2);
     const segments = name2.split("/");
     if (segments.length > 128 || segments.some((part) => !part || part === "." || part === ".." || part.length > 255 || /[. ]$/.test(part) || /^\.git$/i.test(part) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part))) pathError(name2);
   };
@@ -12199,7 +12232,9 @@ function inspectRemoteImportTree(vaultRoot, treeOutput) {
   const importFiles = [];
   const existingFiles = [];
   const deferredObsidian = [];
-  const tracksObsidian = [...remoteFiles.keys()].some((name2) => name2.startsWith(".obsidian/"));
+  const configDirs = configFolders(vaultRoot, configDir, remoteFiles.keys());
+  const trackedConfigs = configDirs.filter((folder) => [...remoteFiles.keys()].some((name2) => inConfig(name2, folder)));
+  const tracksObsidian = trackedConfigs.length > 0;
   for (const filename of remoteFiles.keys()) {
     const ancestors = filename.split("/");
     for (let index = 1; index < ancestors.length; index += 1) {
@@ -12214,12 +12249,12 @@ function inspectRemoteImportTree(vaultRoot, treeOutput) {
       throw new Error(`Remote path conflicts with an existing Vault entry: ${filename}`);
     }
     if (atTarget) existingFiles.push(filename);
-    else if (filename.startsWith(".obsidian/")) deferredObsidian.push(filename);
+    else if (trackedConfigs.some((folder) => inConfig(filename, folder))) deferredObsidian.push(filename);
     else importFiles.push(filename);
   }
   const localOnlyFiles = [...localFiles.keys()].filter((name2) => !remoteFiles.has(name2));
   const symlinkFiles = [...remoteFiles].filter(([, mode]) => mode === "120000").map(([name2]) => name2);
-  return { trackedFileCount: remoteFiles.size, tracksObsidian, importFiles, existingFiles, deferredObsidian, localOnlyFiles, symlinkFiles };
+  return { configDirs, trackedConfigs, trackedFileCount: remoteFiles.size, tracksObsidian, importFiles, existingFiles, deferredObsidian, localOnlyFiles, symlinkFiles };
 }
 function remoteTrackingStatus(remote) {
   if (!remote.upstream) return "origin connected \xB7 No upstream branch";
@@ -12234,10 +12269,10 @@ function remoteTrackingStatus(remote) {
   return prefix + local + " \xB7 " + incoming;
 }
 function exactGitIgnoreRule(filePath, directory = false) {
-  if (!filePath || filePath.startsWith("/") || filePath.includes("\\") || /[\x00-\x1f\x7f]/.test(filePath) || filePath.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
+  if (!filePath || filePath.startsWith("/") || filePath.includes("\\") || hasControl(filePath) || filePath.split("/").some((segment) => !segment || segment === "." || segment === "..")) {
     throw new Error("This path cannot be safely represented by a Git ignore rule.");
   }
-  return "/" + filePath.replace(/([\\*?\[\]!# ])/g, "\\$1") + (directory ? "/" : "");
+  return "/" + filePath.replace(/([\\*?[\]!# ])/g, "\\$1") + (directory ? "/" : "");
 }
 function workingTreeDiffSource(filePath, tracked) {
   return { kind: "working-tree", filePath, tracked };
@@ -12545,7 +12580,7 @@ function isTextPath(filePath) {
   ])).has(ext);
 }
 function isMarkdownPath(filePath) {
-  const match = /\.([^.\/]+)$/.exec(filePath);
+  const match = /\.([^./]+)$/.exec(filePath);
   const ext = (match?.[1] || "").toLowerCase();
   return ext === "md" || ext === "markdown";
 }
@@ -12602,7 +12637,7 @@ function gitFailureNotice(error, operation) {
 function showRestoreFailure(error) {
   const message = gitFailureNotice(error, "restore");
   if (!(error instanceof RestoreSafetyError) || !error.backupPath) {
-    new import_obsidian11.Notice(message, 7e3);
+    new import_obsidian13.Notice(message, 7e3);
     return;
   }
   const content2 = createFragment();
@@ -12611,10 +12646,10 @@ function showRestoreFailure(error) {
   reveal.addEventListener("click", (event) => {
     event.stopPropagation();
     void revealFile(error.backupPath).catch(() => {
-      new import_obsidian11.Notice("Open the backup path shown in the restore notice.");
+      new import_obsidian13.Notice("Open the backup path shown in the restore notice.");
     });
   });
-  new import_obsidian11.Notice(content2, 0);
+  new import_obsidian13.Notice(content2, 0);
 }
 var RemoteGitAuthenticationError = class extends Error {
   constructor(method) {
@@ -12721,7 +12756,7 @@ var GitService = class {
     for (const entry of journal.expectedFiles) {
       if (!isRecord(entry)) throw new Error("Interrupted import journal contains unsafe file metadata.");
       const filename = entry?.path;
-      if (typeof entry?.objectId !== "string" || typeof entry.mode !== "string" || typeof filename !== "string" || filename.length > 2048 || filename.startsWith("/") || filename.includes("\\") || !filename || filename.split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git" || part === ".vvc-remote-import-pending") || /[\u0000-\u001f\u007f]/.test(filename) || seen.has(filename) || !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(entry.objectId) || entry.objectId.length !== journal.expectedHead.length || !["100644", "100755", "120000"].includes(entry.mode)) {
+      if (typeof entry?.objectId !== "string" || typeof entry.mode !== "string" || typeof filename !== "string" || filename.length > 2048 || filename.startsWith("/") || filename.includes("\\") || !filename || filename.split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git" || part === ".vvc-remote-import-pending") || hasControl(filename) || seen.has(filename) || !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(entry.objectId) || entry.objectId.length !== journal.expectedHead.length || !["100644", "100755", "120000"].includes(entry.mode)) {
         throw new Error("Interrupted import journal contains unsafe file metadata.");
       }
       seen.add(filename);
@@ -13246,7 +13281,7 @@ ${error.message || ""}`.toLowerCase();
   }
   validateRemoteUrl(value) {
     const url = value.trim();
-    if (!url || url.length > 2048 || /[\s\x00-\x1f]/.test(url) || url.startsWith("-")) {
+    if (!url || url.length > 2048 || hasControl(url) || /\s/.test(url) || url.startsWith("-")) {
       throw new Error("Enter a valid HTTPS or SSH repository URL.");
     }
     if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(url)) {
@@ -13482,7 +13517,7 @@ ${error.message || ""}`.toLowerCase();
     const head = (await this.run(["rev-parse", "--verify", "HEAD^{commit}"], [0], stagingDirectory)).stdout.trim();
     if (!/^[0-9a-f]{40,64}$/.test(head)) throw new Error("Source repository has no complete HEAD commit.");
     const tree = (await this.run(["ls-tree", "--full-tree", "-rz", "-l", "HEAD"], [0], stagingDirectory)).stdout;
-    const plan = inspectRemoteImportTree(this.vaultPath, tree);
+    const plan = inspectRemoteImportTree(this.vaultPath, tree, this.plugin.app.vault.configDir);
     const trackedIgnoreFiles = [...plan.importFiles, ...plan.existingFiles].filter((name2) => name2 === ".gitignore" || name2.endsWith("/.gitignore"));
     for (const ignoreName of trackedIgnoreFiles) {
       if (plan.existingFiles.includes(ignoreName)) {
@@ -13528,12 +13563,12 @@ ${error.message || ""}`.toLowerCase();
   // this method nor its Git commands modify the live Vault. A production
   // installer must repeat preflight and check the file hashes before writing.
   async prepareRemoteBaseline(stage) {
-    const { sourceHead, sourceBranch, plan, pluginIgnoresObsidian } = await this.inspectStagedRemoteImport(stage);
+    const { sourceHead, sourceBranch, plan } = await this.inspectStagedRemoteImport(stage);
     if (plan.trackedFileCount === 0) throw new Error("Source default branch contains no files.");
     const vault = this.vaultPath;
     const localHasIgnore = [...plan.existingFiles, ...plan.localOnlyFiles].includes(".gitignore");
     const remoteHasIgnore = [...plan.existingFiles, ...plan.importFiles].includes(".gitignore");
-    const defaultIgnores = pluginIgnoresObsidian ? DEFAULT_GITIGNORE : DEFAULT_GITIGNORE.replace(/^# Obsidian application state and plugins\n\.obsidian\/\n\n/, "");
+    const defaultIgnores = defaultIgnoresFor(plan.configDirs, plan.trackedConfigs);
     let sourceIgnore = "";
     if (remoteHasIgnore && !localHasIgnore) {
       const raw = (await this.runBuffer(["show", "HEAD:.gitignore"], [0], stage)).stdout;
@@ -13648,7 +13683,7 @@ ${error.message || ""}`.toLowerCase();
       "-l",
       prepared.sourceHead
     ], [0], stage)).stdout;
-    const observedPlan = inspectRemoteImportTree(vault, sourceTree);
+    const observedPlan = inspectRemoteImportTree(vault, sourceTree, this.plugin.app.vault.configDir);
     if (JSON.stringify(observedPlan) !== JSON.stringify(prepared.plan)) {
       throw new Error("Vault file paths changed after import planning. Retry.");
     }
@@ -13894,7 +13929,7 @@ ${error.message || ""}`.toLowerCase();
     }
     const gitignorePath = path6.join(this.vaultPath, ".gitignore");
     if (!fs9.existsSync(gitignorePath)) {
-      fs9.writeFileSync(gitignorePath, DEFAULT_GITIGNORE, "utf8");
+      fs9.writeFileSync(gitignorePath, defaultIgnoresFor(configFolders(this.vaultPath, this.plugin.app.vault.configDir)), "utf8");
     }
     await this.applyConfiguredIdentity();
   }
@@ -15130,7 +15165,7 @@ ${rule}
     return await this.diffSources(workingTreeDiffSource(fileA), workingTreeDiffSource(fileB));
   }
 };
-var InitializeFromRemoteModal = class extends import_obsidian11.Modal {
+var InitializeFromRemoteModal = class extends import_obsidian13.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15217,7 +15252,7 @@ var InitializeFromRemoteModal = class extends import_obsidian11.Modal {
       `Source branch: ${preview.sourceBranch} \xB7 commit ${preview.sourceHead.slice(0, 7)}`
     );
     const summary = htmlEl(content2, "div", "vvc-import-summary");
-    const trackedObsidian = preview.trackedLocalOnly.filter((file) => file.startsWith(".obsidian/")).length;
+    const trackedObsidian = preview.trackedLocalOnly.filter((file) => preview.plan.configDirs.some((folder) => inConfig(file, folder))).length;
     const lines = [
       `${preview.plan.trackedFileCount} files in source history's latest commit`,
       `${preview.plan.importFiles.length} remote files to add without overwriting local files`,
@@ -15270,14 +15305,14 @@ var InitializeFromRemoteModal = class extends import_obsidian11.Modal {
         });
         this.active = false;
         this.close();
-        new import_obsidian11.Notice("Remote Git history imported. The source repository is not connected for Push.");
+        new import_obsidian13.Notice("Remote Git history imported. The source repository is not connected for Push.");
         await this.plugin.refreshVersionControlNow();
       } catch (error) {
         this.active = false;
         const detail = error instanceof Error ? error.message : "Unable to initialize from remote.";
         if (this.plugin.git.hasLocalRepository()) {
           this.close();
-          new import_obsidian11.Notice("Import interrupted. Existing Vault files were kept. Review the recovery status in Version Control.", 9e3);
+          new import_obsidian13.Notice("Import interrupted. Existing Vault files were kept. Review the recovery status in Version Control.", 9e3);
           await this.plugin.refreshVersionControlNow();
         } else {
           this.showUrlEntry(`${detail} Preview the import again before retrying.`);
@@ -15290,7 +15325,7 @@ var InitializeFromRemoteModal = class extends import_obsidian11.Modal {
     });
   }
 };
-var RemoteRepositoryModal = class extends import_obsidian11.Modal {
+var RemoteRepositoryModal = class extends import_obsidian13.Modal {
   constructor(plugin, current) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15339,7 +15374,7 @@ var RemoteRepositoryModal = class extends import_obsidian11.Modal {
           await this.plugin.refreshVersionControlNow();
         } catch (error2) {
           disconnect.disabled = false;
-          new import_obsidian11.Notice(error2 instanceof Error ? error2.message : "Could not disconnect remote.", 7e3);
+          new import_obsidian13.Notice(error2 instanceof Error ? error2.message : "Could not disconnect remote.", 7e3);
         }
       });
       return;
@@ -15440,7 +15475,7 @@ var RemoteRepositoryModal = class extends import_obsidian11.Modal {
         );
         if (result.connected) {
           this.close();
-          new import_obsidian11.Notice("GitHub repository created and connected. No files were pushed.");
+          new import_obsidian13.Notice("GitHub repository created and connected. No files were pushed.");
           await this.plugin.refreshVersionControlNow();
           return;
         }
@@ -15470,7 +15505,7 @@ var RemoteRepositoryModal = class extends import_obsidian11.Modal {
     window.setTimeout(() => name2.focus(), 0);
   }
 };
-var GitHubCliHelpModal = class extends import_obsidian11.Modal {
+var GitHubCliHelpModal = class extends import_obsidian13.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15489,7 +15524,7 @@ var GitHubCliHelpModal = class extends import_obsidian11.Modal {
           if (copy.textContent === "Copied") copy.textContent = "Copy";
         }, 1800);
       } catch (failure) {
-        new import_obsidian11.Notice(failure instanceof Error ? failure.message : "Unable to copy command.", 6e3);
+        new import_obsidian13.Notice(failure instanceof Error ? failure.message : "Unable to copy command.", 6e3);
       } finally {
         copy.disabled = false;
       }
@@ -15512,7 +15547,7 @@ var GitHubCliHelpModal = class extends import_obsidian11.Modal {
     buttonEl(actions, "Close", "vvc-button").addEventListener("click", () => this.close());
   }
 };
-var GitAuthenticationHelpModal = class extends import_obsidian11.Modal {
+var GitAuthenticationHelpModal = class extends import_obsidian13.Modal {
   constructor(plugin, method) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15566,7 +15601,7 @@ function showGitAuthenticationFailure(parent, plugin, failure) {
   });
   return true;
 }
-var ConfirmExcludeFilesModal = class extends import_obsidian11.Modal {
+var ConfirmExcludeFilesModal = class extends import_obsidian13.Modal {
   constructor(plugin, files, batch, onDone) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15622,7 +15657,7 @@ var ConfirmExcludeFilesModal = class extends import_obsidian11.Modal {
     });
   }
 };
-var IgnoreFilesModal = class extends import_obsidian11.Modal {
+var IgnoreFilesModal = class extends import_obsidian13.Modal {
   constructor(plugin) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15639,7 +15674,7 @@ var IgnoreFilesModal = class extends import_obsidian11.Modal {
     search.placeholder = "Search Vault files or folders\u2026";
     search.setAttribute("aria-label", "Search Vault files or folders");
     const files = this.plugin.app.vault.getFiles().map((file) => ({ path: file.path, directory: false })).filter((entry) => entry.path !== ".gitignore" && !this.plugin.isHistoryPreviewFilePath(entry.path));
-    const folders = (this.plugin.app.vault.getAllLoadedFiles?.() || []).filter((entry) => entry instanceof import_obsidian11.TFolder && entry.path && entry.path !== "/").map((entry) => ({ path: entry.path, directory: true }));
+    const folders = (this.plugin.app.vault.getAllLoadedFiles?.() || []).filter((entry) => entry instanceof import_obsidian13.TFolder && entry.path && entry.path !== "/").map((entry) => ({ path: entry.path, directory: true }));
     const allPaths = [...files, ...folders].sort((a, b) => a.path.localeCompare(b.path));
     const count = htmlEl(content2, "div", "vvc-ignore-count");
     const list = htmlEl(content2, "div", "vvc-ignore-file-list");
@@ -15693,7 +15728,7 @@ var IgnoreFilesModal = class extends import_obsidian11.Modal {
     window.setTimeout(() => search.focus(), 0);
   }
 };
-var FirstPushModal = class extends import_obsidian11.Modal {
+var FirstPushModal = class extends import_obsidian13.Modal {
   constructor(plugin, branch, displayUrl, onConfirm) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15730,7 +15765,7 @@ var FirstPushModal = class extends import_obsidian11.Modal {
     });
   }
 };
-var InitialCommitIdentityModal = class extends import_obsidian11.Modal {
+var InitialCommitIdentityModal = class extends import_obsidian13.Modal {
   constructor(plugin, initialName, initialEmail, onConfirm) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15788,7 +15823,7 @@ var InitialCommitIdentityModal = class extends import_obsidian11.Modal {
     window.setTimeout(() => (this.initialName ? emailInput : nameInput).focus(), 0);
   }
 };
-var ConfirmRestoreModal = class extends import_obsidian11.Modal {
+var ConfirmRestoreModal = class extends import_obsidian13.Modal {
   constructor(app, filePath, commit, onConfirm) {
     super(app);
     this.filePath = filePath;
@@ -15821,7 +15856,7 @@ var ConfirmRestoreModal = class extends import_obsidian11.Modal {
     });
   }
 };
-var ViewCommitMessageModal = class extends import_obsidian11.Modal {
+var ViewCommitMessageModal = class extends import_obsidian13.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15862,14 +15897,14 @@ var ViewCommitMessageModal = class extends import_obsidian11.Modal {
       if (fullMessage === null) return;
       try {
         await this.plugin.copyText(fullMessage);
-        new import_obsidian11.Notice("Commit message copied.");
+        new import_obsidian13.Notice("Commit message copied.");
       } catch (reason) {
         error.textContent = reason instanceof Error ? reason.message : String(reason);
       }
     });
   }
 };
-var EditCommitMessageModal = class extends import_obsidian11.Modal {
+var EditCommitMessageModal = class extends import_obsidian13.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15932,7 +15967,7 @@ var EditCommitMessageModal = class extends import_obsidian11.Modal {
       try {
         await this.plugin.git.rewordHeadCommit(this.commit.hash, input.value);
         this.close();
-        new import_obsidian11.Notice("Commit message updated. The commit hash has changed.");
+        new import_obsidian13.Notice("Commit message updated. The commit hash has changed.");
         await this.plugin.refreshVersionControlNow();
       } catch (reason) {
         error.textContent = reason instanceof Error ? reason.message : String(reason);
@@ -15941,7 +15976,7 @@ var EditCommitMessageModal = class extends import_obsidian11.Modal {
     });
   }
 };
-var StartFromVersionModal = class extends import_obsidian11.Modal {
+var StartFromVersionModal = class extends import_obsidian13.Modal {
   constructor(plugin, commit) {
     super(plugin.app);
     this.plugin = plugin;
@@ -15984,7 +16019,7 @@ var StartFromVersionModal = class extends import_obsidian11.Modal {
           throw new Error("Working tree not clean: commit the current changes before starting from a historical version.");
         }
         await this.plugin.git.createBranchFromCommit(branchName, this.commit.hash || "");
-        new import_obsidian11.Notice(`Switched to new branch: ${branchName}`);
+        new import_obsidian13.Notice(`Switched to new branch: ${branchName}`);
         this.close();
         await this.plugin.refreshVersionControlNow();
       } catch (error) {
@@ -16102,7 +16137,7 @@ function parseUnifiedDiff(diffText) {
   flushChanges();
   return rows;
 }
-var DiffView = class extends import_obsidian11.ItemView {
+var DiffView = class extends import_obsidian13.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.state = { left: null, right: null, diffText: "", wrapLines: true };
@@ -16410,7 +16445,7 @@ var DiffView = class extends import_obsidian11.ItemView {
       action2.type = "button";
       action2.className = "clickable-icon view-action vvc-diff-wrap-native-action";
       action2.setAttribute("aria-label", "Toggle line wrapping");
-      (0, import_obsidian11.setIcon)(action2, "wrap-text");
+      (0, import_obsidian13.setIcon)(action2, "wrap-text");
       htmlEl(action2, "span", "vvc-diff-wrap-action-label", "Wrap");
       action2.addEventListener("click", () => this.toggleWrap());
       viewActions.prepend(action2);
@@ -17054,7 +17089,7 @@ var DiffView = class extends import_obsidian11.ItemView {
       const restored = htmlEl(body, "div", "vvc-diff-restored-state");
       const icon2 = htmlEl(restored, "div", "vvc-diff-restored-icon");
       icon2.setAttribute("aria-hidden", "true");
-      (0, import_obsidian11.setIcon)(icon2, "diff");
+      (0, import_obsidian13.setIcon)(icon2, "diff");
       htmlEl(restored, "h2", "vvc-diff-restored-title", "Comparison not loaded");
       htmlEl(restored, "p", "vvc-diff-restored-description", "Load the comparison to view differences.");
       const load = buttonEl(restored, "Load comparison", "mod-cta");
@@ -17070,13 +17105,13 @@ var DiffView = class extends import_obsidian11.ItemView {
     identical.setAttribute("role", "status");
     const icon = htmlEl(identical, "div", "vvc-diff-restored-icon");
     icon.setAttribute("aria-hidden", "true");
-    (0, import_obsidian11.setIcon)(icon, "check-circle");
+    (0, import_obsidian13.setIcon)(icon, "check-circle");
     htmlEl(identical, "h2", "vvc-diff-restored-title", "No differences");
     htmlEl(identical, "p", "vvc-diff-restored-description", "The selected files have identical content.");
     overview.classList.add("is-empty");
   }
 };
-var TextFileSuggestModal = class extends import_obsidian11.FuzzySuggestModal {
+var TextFileSuggestModal = class extends import_obsidian13.FuzzySuggestModal {
   constructor(plugin, excludedPath, resolveChoice) {
     super(plugin.app);
     this.selectedFile = null;
@@ -17110,7 +17145,7 @@ var TextFileSuggestModal = class extends import_obsidian11.FuzzySuggestModal {
     this.scheduleResolve();
   }
 };
-var HistoricalRemovalDiffModal = class extends import_obsidian11.Modal {
+var HistoricalRemovalDiffModal = class extends import_obsidian13.Modal {
   constructor(app, filePath, patch, finished) {
     super(app);
     this.filePath = filePath;
@@ -17266,7 +17301,7 @@ var FileHistoryPopover = class {
       const hint = this.compareSelections.length === 0 ? "Select two file contents: current local file or committed versions." : "Select another available file content (B).";
       htmlEl(this.historyEl, "div", "vvc-history-compare-hint", hint);
       const currentFile = this.plugin.app.vault.getAbstractFileByPath(this.currentPath);
-      if (currentFile instanceof import_obsidian11.TFile && isTextFile(currentFile) && this.localFileAvailable(this.currentPath)) {
+      if (currentFile instanceof import_obsidian13.TFile && isTextFile(currentFile) && this.localFileAvailable(this.currentPath)) {
         const latest = this.history[0];
         if (this.currentFileTracked === false && latest?.contentAvailable === false && !latest.renamedTo && latest.pathAtCommit === this.currentPath) {
           mergedRemoval = latest;
@@ -17322,7 +17357,7 @@ var FileHistoryPopover = class {
     const order = (candidate) => candidate.kind === "working-tree" ? Number.POSITIVE_INFINITY : candidate.timestamp;
     const [left, right] = order(first) <= order(second) ? [first, second] : [second, first];
     if ([left, right].some((item) => item.kind === "working-tree" && !this.localFileAvailable(item.filePath))) {
-      new import_obsidian11.Notice("Current local file is no longer on disk. Select another version.");
+      new import_obsidian13.Notice("Current local file is no longer on disk. Select another version.");
       this.compareSelections = [];
       this.renderHistory();
       return;
@@ -17401,7 +17436,7 @@ var FileHistoryPopover = class {
       } catch (error) {
         this.patchOpen = false;
         change.disabled = false;
-        new import_obsidian11.Notice(error instanceof Error ? error.message : String(error));
+        new import_obsidian13.Notice(error instanceof Error ? error.message : String(error));
       }
     });
   }
@@ -17453,7 +17488,7 @@ var FileHistoryPopover = class {
           this.close();
         } catch (error) {
           view.disabled = false;
-          new import_obsidian11.Notice(error instanceof Error ? error.message : String(error));
+          new import_obsidian13.Notice(error instanceof Error ? error.message : String(error));
         }
       });
     }
@@ -17471,7 +17506,7 @@ var FileHistoryPopover = class {
     });
   }
 };
-var VersionControlView = class extends import_obsidian11.ItemView {
+var VersionControlView = class extends import_obsidian13.ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.refreshSerial = 0;
@@ -17502,7 +17537,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
     await this.refresh();
   }
   showMoreActions(event) {
-    const menu = new import_obsidian11.Menu();
+    const menu = new import_obsidian13.Menu();
     menu.addItem((item) => {
       item.setTitle("Attachment Management\u2026").setIcon("paperclip").onClick(() => this.plugin.manageAttachments());
     });
@@ -17529,10 +17564,10 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         }, 250);
         try {
           await this.plugin.git.fetchRemote();
-          new import_obsidian11.Notice("Remote references updated. Files were not modified.");
+          new import_obsidian13.Notice("Remote references updated. Files were not modified.");
         } catch (error) {
           if (error instanceof RemoteGitAuthenticationError) this.remoteAuthenticationFailure = error;
-          else new import_obsidian11.Notice(error instanceof Error ? error.message : "Fetch failed.", 7e3);
+          else new import_obsidian13.Notice(error instanceof Error ? error.message : "Fetch failed.", 7e3);
         } finally {
           await this.refresh();
         }
@@ -17628,7 +17663,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
       const copyButton = buttonEl(actions, "Copy command", "vvc-button");
       onAsync(copyButton, "click", async () => {
         await this.plugin.copyText(command);
-        new import_obsidian11.Notice("Command copied.");
+        new import_obsidian13.Notice("Command copied.");
       });
     } else if (environment.kind === "command_line_tools") {
       const install = buttonEl(actions, "Start installation", "vvc-button");
@@ -17636,9 +17671,9 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         install.disabled = true;
         try {
           await this.plugin.startCommandLineToolsInstall();
-          new import_obsidian11.Notice("macOS Command Line Tools installer started.");
+          new import_obsidian13.Notice("macOS Command Line Tools installer started.");
         } catch (error) {
-          new import_obsidian11.Notice(error instanceof Error ? error.message : String(error), 7e3);
+          new import_obsidian13.Notice(error instanceof Error ? error.message : String(error), 7e3);
         } finally {
           install.disabled = false;
         }
@@ -17680,11 +17715,11 @@ var VersionControlView = class extends import_obsidian11.ItemView {
             recover.disabled = true;
             try {
               await this.plugin.git.finalizeVerifiedInterruptedImport();
-              new import_obsidian11.Notice("Interrupted initialization verified and completed.");
+              new import_obsidian13.Notice("Interrupted initialization verified and completed.");
               await this.refresh(true);
             } catch (error) {
               recover.disabled = false;
-              new import_obsidian11.Notice(error instanceof Error ? error.message : "Recovery could not complete.", 7e3);
+              new import_obsidian13.Notice(error instanceof Error ? error.message : "Recovery could not complete.", 7e3);
             }
           });
         } else {
@@ -17731,15 +17766,15 @@ var VersionControlView = class extends import_obsidian11.ItemView {
       try {
         const committed = await this.plugin.initializeRepository(setProgress);
         if (committed) {
-          new import_obsidian11.Notice("Git repository initialized and initial commit created.");
+          new import_obsidian13.Notice("Git repository initialized and initial commit created.");
         } else {
-          new import_obsidian11.Notice("Git repository initialized. Complete the Git author prompt to create the initial commit.");
+          new import_obsidian13.Notice("Git repository initialized. Complete the Git author prompt to create the initial commit.");
         }
         await this.refresh();
       } catch (error) {
         initButton.disabled = false;
         initButton.textContent = originalLabel;
-        new import_obsidian11.Notice(gitFailureNotice(error, "repository"), 7e3);
+        new import_obsidian13.Notice(gitFailureNotice(error, "repository"), 7e3);
         await this.refresh();
       }
     });
@@ -17760,7 +17795,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
     htmlEl(branchInfo, "span", "vvc-small-label vvc-branch-label", "Current branch");
     htmlEl(branchInfo, "span", "vvc-current-name", currentBranch || "(unborn branch)");
     const moreButton = buttonEl(branchToolbar, "", "vvc-icon-button vvc-current-more");
-    (0, import_obsidian11.setIcon)(moreButton, "more-vertical");
+    (0, import_obsidian13.setIcon)(moreButton, "more-vertical");
     moreButton.setAttribute("aria-label", "More actions");
     moreButton.addEventListener("click", (event) => this.showMoreActions(event));
     const remoteLine = htmlEl(branchCard, "div", "vvc-remote-status");
@@ -17779,7 +17814,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
           }, 250);
           try {
             await this.plugin.git.pushRemote(currentBranch);
-            new import_obsidian11.Notice("Current branch pushed to origin.");
+            new import_obsidian13.Notice("Current branch pushed to origin.");
             await this.refresh();
           } catch (error) {
             push.disabled = false;
@@ -17795,7 +17830,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
             if (error instanceof RemoteGitAuthenticationError) {
               this.remoteAuthenticationFailure = error;
               await this.refresh();
-            } else new import_obsidian11.Notice(error instanceof Error ? error.message : "Push failed.", 7e3);
+            } else new import_obsidian13.Notice(error instanceof Error ? error.message : "Push failed.", 7e3);
           }
         }
       });
@@ -17832,7 +17867,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         message = textarea.value.trim();
       }
       if (!message) {
-        new import_obsidian11.Notice("Enter a commit message first.");
+        new import_obsidian13.Notice("Enter a commit message first.");
         textarea.focus();
         return;
       }
@@ -17841,7 +17876,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         this.commitDraft = defaultCommitMessage();
         this.commitDraftIsAutomatic = true;
         textarea.value = this.commitDraft;
-        new import_obsidian11.Notice("Commit created.");
+        new import_obsidian13.Notice("Commit created.");
         await this.refresh();
       };
       commitButton.disabled = true;
@@ -17851,9 +17886,9 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         commitButton.disabled = false;
         const messageText = error instanceof Error ? error.message : String(error);
         if (/user\.email|user\.name|identity|who you are/i.test(messageText)) {
-          new import_obsidian11.Notice("Git author identity is not configured. Set it in Vault Version Control settings or Git config.", 7e3);
+          new import_obsidian13.Notice("Git author identity is not configured. Set it in Vault Version Control settings or Git config.", 7e3);
         } else {
-          new import_obsidian11.Notice(gitFailureNotice(error, "commit"), 7e3);
+          new import_obsidian13.Notice(gitFailureNotice(error, "commit"), 7e3);
         }
       }
     });
@@ -17876,7 +17911,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
     const toggle = buttonEl(header, "", "vvc-section-toggle");
     const chevron = htmlEl(toggle, "span", "vvc-section-chevron");
     const collapsed = this.plugin.settings[settingKey];
-    (0, import_obsidian11.setIcon)(chevron, collapsed ? "chevron-right" : "chevron-down");
+    (0, import_obsidian13.setIcon)(chevron, collapsed ? "chevron-right" : "chevron-down");
     htmlEl(toggle, "span", "vvc-panel-title", title2);
     htmlEl(toggle, "span", "vvc-section-count", String(entries.length));
     toggle.setAttribute("aria-expanded", String(!collapsed));
@@ -17893,7 +17928,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
           await this.plugin.git.stageAll();
           if (nestedDirty.length) {
             const noun = nestedDirty.length === 1 ? "repository has" : "repositories have";
-            new import_obsidian11.Notice(
+            new import_obsidian13.Notice(
               `Stage all completed. ${nestedDirty.length} nested Git ${noun} uncommitted internal changes that the Vault repository cannot stage. Commit inside ${nestedDirty.length === 1 ? "that repository" : "those repositories"} first, then stage the updated repository reference here.`,
               9e3
             );
@@ -17902,7 +17937,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         await this.refresh();
       } catch (error) {
         allButton.disabled = false;
-        new import_obsidian11.Notice(gitFailureNotice(error, "stage"), 7e3);
+        new import_obsidian13.Notice(gitFailureNotice(error, "stage"), 7e3);
       }
     });
     const content2 = htmlEl(section, "div", "vvc-change-content");
@@ -17911,7 +17946,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
       const next = !this.plugin.settings[settingKey];
       this.plugin.settings[settingKey] = next;
       section.classList.toggle("is-collapsed", next);
-      (0, import_obsidian11.setIcon)(chevron, next ? "chevron-right" : "chevron-down");
+      (0, import_obsidian13.setIcon)(chevron, next ? "chevron-right" : "chevron-down");
       toggle.setAttribute("aria-expanded", String(!next));
       toggle.setAttribute("aria-label", `${next ? "Expand" : "Collapse"} ${title2}`);
       await this.plugin.saveSettings();
@@ -17929,7 +17964,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
     const code = stagedSection ? entry.indexCode : entry.indexCode === "?" ? "?" : entry.workTreeCode;
     const controls = htmlEl(row, "div", "vvc-file-controls");
     const toggle = buttonEl(controls, "", "vvc-icon-button vvc-stage-button");
-    (0, import_obsidian11.setIcon)(toggle, stagedSection ? "minus" : "plus");
+    (0, import_obsidian13.setIcon)(toggle, stagedSection ? "minus" : "plus");
     const stageLabel = stagedSection ? `Unstage ${entry.path}` : entry.isGitLink && entry.gitLinkDirty && !entry.gitLinkHeadChanged ? `Nested Git repository: commit its internal changes first` : `Stage ${entry.path}`;
     toggle.setAttribute("aria-label", stageLabel);
     const stoppedTracking = stagedSection && code === "D" && fs9.existsSync(path6.join(this.plugin.git.vaultPath, entry.path));
@@ -17971,18 +18006,18 @@ var VersionControlView = class extends import_obsidian11.ItemView {
     row.addEventListener("mouseleave", () => this.plugin.fileHistoryPopover.scheduleHide());
     onAsync(name2, "click", async () => {
       const file = this.plugin.app.vault.getAbstractFileByPath(entry.path);
-      if (file instanceof import_obsidian11.TFile) await this.plugin.app.workspace.getLeaf(false).openFile(file);
+      if (file instanceof import_obsidian13.TFile) await this.plugin.app.workspace.getLeaf(false).openFile(file);
     });
     row.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      const menu = new import_obsidian11.Menu();
+      const menu = new import_obsidian13.Menu();
       menu.addItem((item) => {
         item.setTitle("View File History").setIcon("history").onClick(() => {
           void this.plugin.fileHistoryPopover.showPinned(entry.path, { x: event.clientX, y: event.clientY });
         });
       });
       const currentFile = this.plugin.app.vault.getAbstractFileByPath(entry.path);
-      if (currentFile instanceof import_obsidian11.TFile && isTextFile(currentFile)) {
+      if (currentFile instanceof import_obsidian13.TFile && isTextFile(currentFile)) {
         menu.addItem((item) => {
           item.setTitle("Compare with\u2026").setIcon("diff").onClick(() => {
             void this.plugin.compareFileWith(currentFile);
@@ -17997,14 +18032,14 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         if (stagedSection) {
           await this.plugin.git.unstageFile(entry.path);
         } else if (entry.isGitLink && entry.gitLinkDirty && !entry.gitLinkHeadChanged) {
-          new import_obsidian11.Notice(
+          new import_obsidian13.Notice(
             `${entry.path} is a nested Git repository with uncommitted internal changes. The Vault repository cannot stage those files directly. Commit them inside the nested repository first; then its updated commit reference can be staged here.`,
             9e3
           );
         } else {
           await this.plugin.git.stageFile(entry.path);
           if (entry.isGitLink && entry.gitLinkDirty) {
-            new import_obsidian11.Notice(
+            new import_obsidian13.Notice(
               `Staged the current commit reference for ${entry.path}. Uncommitted changes inside that nested repository are not included.`,
               7e3
             );
@@ -18013,7 +18048,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
         await this.refresh();
       } catch (error) {
         toggle.disabled = false;
-        new import_obsidian11.Notice(gitFailureNotice(error, "stage"), 7e3);
+        new import_obsidian13.Notice(gitFailureNotice(error, "stage"), 7e3);
       }
     });
   }
@@ -18022,7 +18057,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
     const header = htmlEl(section, "div", "vvc-history-header vvc-history-toggle-header");
     const toggle = buttonEl(header, "", "vvc-history-toggle");
     const chevron = htmlEl(toggle, "span", "vvc-history-chevron");
-    (0, import_obsidian11.setIcon)(chevron, this.plugin.settings.vaultHistoryCollapsed ? "chevron-right" : "chevron-down");
+    (0, import_obsidian13.setIcon)(chevron, this.plugin.settings.vaultHistoryCollapsed ? "chevron-right" : "chevron-down");
     htmlEl(toggle, "span", "vvc-history-title", "Vault History");
     toggle.setAttribute("aria-expanded", String(!this.plugin.settings.vaultHistoryCollapsed));
     toggle.setAttribute("aria-label", this.plugin.settings.vaultHistoryCollapsed ? "Expand Vault History" : "Collapse Vault History");
@@ -18060,15 +18095,15 @@ var VersionControlView = class extends import_obsidian11.ItemView {
       try {
         if (!await this.plugin.git.isClean()) {
           switchButton.disabled = false;
-          new import_obsidian11.Notice(gitFailureNotice(new Error("Working tree not clean"), "branch"), 7e3);
+          new import_obsidian13.Notice(gitFailureNotice(new Error("Working tree not clean"), "branch"), 7e3);
           return;
         }
         await this.plugin.git.switchBranch(branch);
-        new import_obsidian11.Notice(`Switched to branch: ${branch}`);
+        new import_obsidian13.Notice(`Switched to branch: ${branch}`);
         await this.refresh();
       } catch (error) {
         switchButton.disabled = false;
-        new import_obsidian11.Notice(gitFailureNotice(error, "branch"), 7e3);
+        new import_obsidian13.Notice(gitFailureNotice(error, "branch"), 7e3);
       }
     });
     const graphEl = htmlEl(section, "div", "vvc-graph");
@@ -18099,7 +18134,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
       htmlEl(top, "div", "vvc-history-subject", entry.subject || "(no commit message)");
       const actions = htmlEl(top, "div", "vvc-graph-row-actions");
       const viewMessage = buttonEl(actions, "", "vvc-icon-button vvc-start-button vvc-view-commit-button");
-      (0, import_obsidian11.setIcon)(viewMessage, "message-square-text");
+      (0, import_obsidian13.setIcon)(viewMessage, "message-square-text");
       viewMessage.title = "View full message";
       viewMessage.addEventListener("click", (event) => {
         event.stopPropagation();
@@ -18114,7 +18149,7 @@ var VersionControlView = class extends import_obsidian11.ItemView {
       const start = buttonEl(actions, "Start Here", "vvc-link-button vvc-start-button");
       onAsync(start, "click", async () => {
         if (!await this.plugin.git.isClean()) {
-          new import_obsidian11.Notice("Commit the current changes before starting from a historical version.", 6e3);
+          new import_obsidian13.Notice("Commit the current changes before starting from a historical version.", 6e3);
           return;
         }
         new StartFromVersionModal(this.plugin, entry).open();
@@ -18235,51 +18270,98 @@ var VersionControlView = class extends import_obsidian11.ItemView {
     if (!laneRow.entry.parents.trim()) node.classList.add("is-root");
   }
 };
-var VaultVersionControlSettingTab = class extends import_obsidian11.PluginSettingTab {
+var VaultVersionControlSettingTab = class extends import_obsidian13.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
   }
+  getSettingDefinitions() {
+    return [
+      { name: "Git executable", aliases: ["Auto detect", "Custom Git path"], render: (row) => this.renderMode(row) },
+      {
+        name: "Custom Git executable",
+        visible: () => this.plugin.settings.gitMode === "custom",
+        render: (row) => this.renderPath(row)
+      },
+      {
+        name: "Git environment",
+        aliases: ["Git version", "Check again"],
+        render: (row) => this.renderEnvironment(this.panel(row))
+      },
+      {
+        name: "Commit identity",
+        aliases: ["Author", "Name", "Email"],
+        render: (row) => this.renderIdentity(this.panel(row))
+      },
+      {
+        name: "Support development",
+        visible: () => !!this.funding(),
+        render: (row) => this.renderSupport(this.panel(row))
+      }
+    ];
+  }
+  panel(row) {
+    row.settingEl.replaceChildren();
+    row.settingEl.classList.add("vvc-settings-panel");
+    return row.settingEl;
+  }
+  refreshSettings() {
+    if (typeof this.update === "function") this.update();
+    else this.renderLegacy();
+  }
+  // Obsidian before 1.13 calls display directly.
   display() {
+    this.renderLegacy();
+  }
+  renderLegacy() {
     const container = this.containerEl;
     container.replaceChildren();
     const heading2 = htmlEl(container, "h2", "vvc-settings-heading", "Vault Version Control");
     htmlEl(heading2, "span", "vvc-settings-version", `v${this.plugin.manifest.version}`);
-    new import_obsidian11.Setting(container).setName("Git executable").setDesc("Auto detect is recommended. Use Custom only when you need a specific Git installation.").addDropdown((dropdown2) => {
+    this.renderMode(new import_obsidian13.Setting(container));
+    if (this.plugin.settings.gitMode === "custom") this.renderPath(new import_obsidian13.Setting(container));
+    this.renderEnvironment(container);
+    this.renderIdentity(container);
+    this.renderSupport(container);
+  }
+  renderMode(row) {
+    row.setName("Git executable").setDesc("Auto detect is recommended. Use Custom only when you need a specific Git installation.").addDropdown((dropdown2) => {
       dropdown2.addOption("auto", "Auto detect (recommended)").addOption("custom", "Custom").setValue(this.plugin.settings.gitMode).onChange(async (value) => {
         this.plugin.settings.gitMode = value;
         this.plugin.git.invalidateDetection();
         await this.plugin.saveSettings();
         await this.plugin.refreshVersionControlNow();
-        this.display();
+        this.refreshSettings();
       });
     });
-    if (this.plugin.settings.gitMode === "custom") {
-      new import_obsidian11.Setting(container).setName("Custom Git executable").setDesc("Executable name or full path, for example /opt/homebrew/bin/git.").addText((text) => {
-        text.setPlaceholder("/path/to/git").setValue(this.plugin.settings.gitExecutable).onChange(async (value) => {
-          this.plugin.settings.gitExecutable = value.trim();
-          this.plugin.git.invalidateDetection();
-          await this.plugin.saveSettings();
-        });
-      }).addButton((button) => {
-        button.setButtonText("Test").onClick(async () => {
-          button.setDisabled(true);
-          try {
-            this.plugin.git.invalidateDetection();
-            const environment = await this.plugin.git.detectGit(true);
-            if (environment.available) {
-              new import_obsidian11.Notice(`Git is available: ${environment.resolvedPath || environment.executable}`);
-            } else {
-              new import_obsidian11.Notice(environment.message || "Custom Git is unavailable.", 7e3);
-            }
-            this.display();
-            await this.plugin.refreshVersionControlNow();
-          } finally {
-            button.setDisabled(false);
-          }
-        });
+  }
+  renderPath(row) {
+    row.setName("Custom Git executable").setDesc("Executable name or full path, for example /opt/homebrew/bin/git.").addText((text) => {
+      text.setPlaceholder("/path/to/git").setValue(this.plugin.settings.gitExecutable).onChange(async (value) => {
+        this.plugin.settings.gitExecutable = value.trim();
+        this.plugin.git.invalidateDetection();
+        await this.plugin.saveSettings();
       });
-    }
+    }).addButton((button) => {
+      button.setButtonText("Test").onClick(async () => {
+        button.setDisabled(true);
+        try {
+          this.plugin.git.invalidateDetection();
+          const environment = await this.plugin.git.detectGit(true);
+          if (environment.available) {
+            new import_obsidian13.Notice(`Git is available: ${environment.resolvedPath || environment.executable}`);
+          } else {
+            new import_obsidian13.Notice(environment.message || "Custom Git is unavailable.", 7e3);
+          }
+          this.refreshSettings();
+          await this.plugin.refreshVersionControlNow();
+        } finally {
+          button.setDisabled(false);
+        }
+      });
+    });
+  }
+  renderEnvironment(container) {
     const environmentPanel = htmlEl(container, "div", "vvc-settings-status");
     htmlEl(environmentPanel, "div", "vvc-settings-status-title", "Git environment");
     const environmentText = htmlEl(environmentPanel, "div", "vvc-settings-status-copy", "Checking\u2026");
@@ -18311,6 +18393,8 @@ var VaultVersionControlSettingTab = class extends import_obsidian11.PluginSettin
       await this.plugin.refreshVersionControlNow();
     });
     void updateEnvironment(false);
+  }
+  renderIdentity(container) {
     const identitySection = htmlEl(container, "section", "vvc-settings-section vvc-identity-section");
     htmlEl(identitySection, "div", "vvc-settings-section-title", "Commit identity");
     htmlEl(
@@ -18351,13 +18435,13 @@ var VaultVersionControlSettingTab = class extends import_obsidian11.PluginSettin
     );
     const overrideFields = htmlEl(identityOptions, "div", "vvc-identity-fields");
     overrideFields.hidden = this.plugin.settings.identityMode !== "vault";
-    new import_obsidian11.Setting(overrideFields).setName("Name").addText((text) => {
+    new import_obsidian13.Setting(overrideFields).setName("Name").addText((text) => {
       text.setPlaceholder("Your name").setValue(this.plugin.settings.authorName).onChange(async (value) => {
         this.plugin.settings.authorName = value;
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian11.Setting(overrideFields).setName("Email").addText((text) => {
+    new import_obsidian13.Setting(overrideFields).setName("Email").addText((text) => {
       text.setPlaceholder("you@example.com").setValue(this.plugin.settings.authorEmail).onChange(async (value) => {
         this.plugin.settings.authorEmail = value;
         await this.plugin.saveSettings();
@@ -18410,11 +18494,16 @@ var VaultVersionControlSettingTab = class extends import_obsidian11.PluginSettin
       }
       this.plugin.settings.identityMode = "vault";
       await this.plugin.saveSettings();
-      this.display();
+      this.refreshSettings();
     });
-    const funding = fundingLinkFromManifest(
+  }
+  funding() {
+    return fundingLinkFromManifest(
       this.plugin.manifest.fundingUrl
     );
+  }
+  renderSupport(container) {
+    const funding = this.funding();
     if (funding) {
       const supportSection = htmlEl(container, "section", "vvc-settings-section vvc-support-section");
       htmlEl(supportSection, "div", "vvc-settings-section-title", "Support Development");
@@ -18424,12 +18513,12 @@ var VaultVersionControlSettingTab = class extends import_obsidian11.PluginSettin
         "vvc-settings-section-copy",
         "Vault Version Control is free to use. If you find it useful, you can support its continued development."
       );
-      new import_obsidian11.Setting(supportSection).setName(funding.label).setDesc("Optional support. Opens in your system's default browser.").addButton((button) => {
+      new import_obsidian13.Setting(supportSection).setName(funding.label).setDesc("Optional support. Opens in your system's default browser.").addButton((button) => {
         button.setButtonText("Open in browser").onClick(async () => {
           try {
             await this.plugin.openFundingPage(funding.url);
           } catch (error) {
-            new import_obsidian11.Notice(error instanceof Error ? error.message : "Unable to open funding page.", 7e3);
+            new import_obsidian13.Notice(error instanceof Error ? error.message : "Unable to open funding page.", 7e3);
           }
         });
       });
@@ -18439,10 +18528,10 @@ var VaultVersionControlSettingTab = class extends import_obsidian11.PluginSettin
 function hasSaveDialog(value) {
   return isRecord(value) && isRecord(value.dialog) && typeof value.dialog.showSaveDialog === "function";
 }
-var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
+var VaultVersionControlPlugin = class extends import_obsidian13.Plugin {
   constructor() {
     super(...arguments);
-    this.settings = DEFAULT_SETTINGS;
+    this.settings = { ...DEFAULT_SETTINGS };
     this.refreshTimer = null;
     this.unloaded = false;
     this.attachmentBatch = new AttachmentBatch(() => this.requestRefresh(0));
@@ -18463,6 +18552,11 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       app: this.app,
       root,
       batch: this.attachmentBatch,
+      readView: () => this.settings.attachmentView,
+      saveView: async (view) => {
+        this.settings.attachmentView = view;
+        await this.saveData(this.settings);
+      },
       openTrash: () => this.manageAttachments(void 0, "Trash"),
       checkedPath: (name2) => checkedVaultFilePath(root, name2),
       gitStates: () => this.git.attachmentGitStates(),
@@ -18481,8 +18575,8 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     };
   }
   localizeAttachments(file) {
-    if (file instanceof import_obsidian11.TFile && (!isMarkdownPath(file.path) || this.isHistoryPreviewFilePath(file.path))) {
-      new import_obsidian11.Notice("Choose a saved Markdown note.");
+    if (file instanceof import_obsidian13.TFile && (!isMarkdownPath(file.path) || this.isHistoryPreviewFilePath(file.path))) {
+      new import_obsidian13.Notice("Choose a saved Markdown note.");
       return;
     }
     this.manageAttachments(file);
@@ -18490,7 +18584,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
   // An explicit null opens remote attachments for the entire vault.
   manageAttachments(remoteSource, start) {
     if (this.attachmentBatch.active) {
-      new import_obsidian11.Notice("An attachment task is already running.");
+      new import_obsidian13.Notice("An attachment task is already running.");
       return;
     }
     this.attachmentModal?.close();
@@ -18520,7 +18614,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       undo.title = "Undo this Ignore from Git action";
       undo.setAttribute("aria-label", "Undo last Ignore from Git action");
     }
-    const notice = new import_obsidian11.Notice(content2, 8500);
+    const notice = new import_obsidian13.Notice(content2, 8500);
     if (undo) {
       onAsync(undo, "click", async (event) => {
         event.stopPropagation();
@@ -18530,15 +18624,15 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
           await this.git.undoLastIgnore(result.undoId);
         } catch (error) {
           undo.disabled = false;
-          new import_obsidian11.Notice(error instanceof Error ? error.message : "Unable to undo Ignore safely.", 8e3);
+          new import_obsidian13.Notice(error instanceof Error ? error.message : "Unable to undo Ignore safely.", 8e3);
           return;
         }
         notice.hide();
-        new import_obsidian11.Notice("Ignore undone. Local files kept.");
+        new import_obsidian13.Notice("Ignore undone. Local files kept.");
         try {
           await this.refreshVersionControlNow();
         } catch {
-          new import_obsidian11.Notice("Ignore was undone, but the Git status view could not refresh.", 8e3);
+          new import_obsidian13.Notice("Ignore was undone, but the Git status view could not refresh.", 8e3);
         }
       });
     }
@@ -18554,7 +18648,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       this.showIgnoreResult(result);
       await this.refreshVersionControlNow();
     } catch (error) {
-      new import_obsidian11.Notice(error instanceof Error ? error.message : "Unable to ignore path.", 7e3);
+      new import_obsidian13.Notice(error instanceof Error ? error.message : "Unable to ignore path.", 7e3);
     }
   }
   async onload() {
@@ -18636,8 +18730,8 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     }, true);
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        const isFolder = file instanceof import_obsidian11.TFolder;
-        if (!(file instanceof import_obsidian11.TFile) && !isFolder) return;
+        const isFolder = file instanceof import_obsidian13.TFolder;
+        if (!(file instanceof import_obsidian13.TFile) && !isFolder) return;
         if (isFolder) {
           menu.addItem((item) => item.setTitle("Localize remote attachments in folder\u2026").setIcon("download").onClick(() => this.localizeAttachments(file)));
           if (file.path && file.path !== "/" && this.git.hasLocalRepository()) {
@@ -18694,7 +18788,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       this.registerEvent(this.app.vault.on("create", refresh));
       this.registerEvent(this.app.vault.on("modify", refresh));
       this.registerEvent(this.app.vault.on("delete", (file) => {
-        if (file instanceof import_obsidian11.TFolder || /\.(md|markdown|canvas|excalidraw)$/i.test(file.path)) this.attachmentRevision++;
+        if (file instanceof import_obsidian13.TFolder || /\.(md|markdown|canvas|excalidraw)$/i.test(file.path)) this.attachmentRevision++;
         this.attachmentModal?.invalidate();
         this.requestRefresh();
       }));
@@ -18868,7 +18962,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       async () => {
         await this.git.stageAll();
         await this.git.commit(initialCommitMessage());
-        new import_obsidian11.Notice("Initial commit created.");
+        new import_obsidian13.Notice("Initial commit created.");
         await this.refreshVersionControlNow();
       }
     ).open();
@@ -18904,7 +18998,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
   openPluginSettings() {
     const setting = this.app.setting;
     if (typeof setting?.open !== "function") {
-      new import_obsidian11.Notice("Open Settings \u2192 Community plugins \u2192 Vault Version Control.");
+      new import_obsidian13.Notice("Open Settings \u2192 Community plugins \u2192 Vault Version Control.");
       return;
     }
     setting.open();
@@ -18958,7 +19052,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     }
     const leaf = this.app.workspace.getRightLeaf(false) || this.app.workspace.getRightLeaf(true);
     if (!leaf) {
-      new import_obsidian11.Notice("Unable to open the Version Control sidebar.");
+      new import_obsidian13.Notice("Unable to open the Version Control sidebar.");
       return;
     }
     await leaf.setViewState({ type: VIEW_TYPE, active: true });
@@ -18989,7 +19083,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     const openPaths = /* @__PURE__ */ new Set();
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const file = leaf.view?.file;
-      if (file instanceof import_obsidian11.TFile) openPaths.add(file.path);
+      if (file instanceof import_obsidian13.TFile) openPaths.add(file.path);
     }
     return openPaths;
   }
@@ -19003,7 +19097,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     }
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const view = leaf.view;
-      if (!(view?.file instanceof import_obsidian11.TFile) || view.file.path !== pathValue) continue;
+      if (!(view?.file instanceof import_obsidian13.TFile) || view.file.path !== pathValue) continue;
       const container = view.containerEl;
       if (!container) continue;
       const markerRoot = container.closest(".workspace-leaf-content") || container;
@@ -19011,7 +19105,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       markerRoot.setAttribute("data-vvc-history-preview-path", pathValue);
       const label = `${info.filePath} \xB7 Historical version (read-only) \xB7 ${info.entry.shortHash} \xB7 ${formatDate(info.entry.timestamp)}`;
       if (!view.__vvcOriginalGetDisplayText) {
-        view.__vvcOriginalGetDisplayText = view.getDisplayText;
+        view.__vvcOriginalGetDisplayText = view.getDisplayText.bind(view);
       }
       view.getDisplayText = () => label;
       refreshLeafHeader(leaf);
@@ -19056,7 +19150,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       const file = view?.file;
       const container = view?.containerEl;
       if (!container) continue;
-      const isHistoryPreview = file instanceof import_obsidian11.TFile && this.historyPreviewPaths.has(file.path);
+      const isHistoryPreview = file instanceof import_obsidian13.TFile && this.historyPreviewPaths.has(file.path);
       if (isHistoryPreview) continue;
       const markerRoot = container.closest(".workspace-leaf-content") || container;
       markerRoot.classList.remove("vvc-history-preview-view");
@@ -19091,7 +19185,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     const count = this.app.vault.getMarkdownFiles().filter(
       (file) => previewName.test(file.path) && !this.historyPreviewPaths.has(file.path)
     ).length;
-    if (count) console.info(`Vault Version Control: preserved ${count} possible historical previews from an earlier session; review them manually.`);
+    if (count) new import_obsidian13.Notice(`Vault Version Control: preserved ${count} possible historical previews from an earlier session; review them manually.`);
   }
   async removeOwnedHistoryPreview(pathValue) {
     const info = this.historyPreviewInfo.get(pathValue);
@@ -19100,11 +19194,11 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     if (!info) return;
     try {
       const file = this.app.vault.getAbstractFileByPath(pathValue);
-      if (file !== info.file || !(file instanceof import_obsidian11.TFile)) return;
+      if (file !== info.file || !(file instanceof import_obsidian13.TFile)) return;
       assertNoUnsavedMarkdownViews(this.app, this.git.vaultPath, /* @__PURE__ */ new Set([pathValue]));
       const current = this.git.captureWorkingFileSnapshot(pathValue);
       if (JSON.stringify(current) !== JSON.stringify(info.snapshot)) return;
-      await this.app.vault.delete(file);
+      await this.app.fileManager.trashFile(file);
     } catch (error) {
       console.warn("Vault Version Control: preserved changed or unverifiable preview", pathValue, error);
     }
@@ -19112,7 +19206,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
   closeHistoryPreviewLeaves() {
     for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
       const file = leaf.view?.file;
-      if (!(file instanceof import_obsidian11.TFile) || !this.historyPreviewPaths.has(file.path)) continue;
+      if (!(file instanceof import_obsidian13.TFile) || !this.historyPreviewPaths.has(file.path)) continue;
       const info = this.historyPreviewInfo.get(file.path);
       try {
         assertNoUnsavedMarkdownViews(this.app, this.git.vaultPath, /* @__PURE__ */ new Set([file.path]));
@@ -19261,15 +19355,15 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
         const sourceExtension = /\.(markdown|md)$/i.exec(sourcePath)?.[0] || ".md";
         targetAbsolutePath += sourceExtension;
       } else if (!/\.(markdown|md)$/i.test(targetAbsolutePath)) {
-        new import_obsidian11.Notice("Historical Markdown copies must use a .md or .markdown extension.");
+        new import_obsidian13.Notice("Historical Markdown copies must use a .md or .markdown extension.");
         return;
       }
       if (this.sameFilesystemPath(targetAbsolutePath, sourceAbsolutePath)) {
-        new import_obsidian11.Notice('Choose a different file from the current working file. Use "Use this version" to replace it.');
+        new import_obsidian13.Notice('Choose a different file from the current working file. Use "Use this version" to replace it.');
         return;
       }
       if (this.sameFilesystemPath(targetAbsolutePath, previewAbsolutePath)) {
-        new import_obsidian11.Notice("Choose a different file from the temporary historical preview.");
+        new import_obsidian13.Notice("Choose a different file from the temporary historical preview.");
         return;
       }
       const expected = snapshotRegularFile(targetAbsolutePath);
@@ -19286,7 +19380,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       }
       if (vaultRelativePath) {
         const existing = this.app.vault.getAbstractFileByPath(vaultRelativePath);
-        if (existing instanceof import_obsidian11.TFile) {
+        if (existing instanceof import_obsidian13.TFile) {
           assertNoUnsavedMarkdownViews(this.app, basePath, /* @__PURE__ */ new Set([vaultRelativePath]));
           await this.app.vault.modify(existing, content2);
           targetFile = existing;
@@ -19296,7 +19390,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
           const slash = vaultRelativePath.lastIndexOf("/");
           const parentPath = slash >= 0 ? vaultRelativePath.slice(0, slash) : "";
           const parent = parentPath ? this.app.vault.getAbstractFileByPath(parentPath) : this.app.vault.getRoot();
-          if (parent instanceof import_obsidian11.TFolder) {
+          if (parent instanceof import_obsidian13.TFolder) {
             targetFile = await this.app.vault.create(vaultRelativePath, content2);
           } else {
             await this.writeHistoricalCopyAtomic(targetAbsolutePath, blob, expected);
@@ -19310,9 +19404,9 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
         await leaf.openFile(targetFile);
         await this.app.workspace.revealLeaf(leaf);
       }
-      new import_obsidian11.Notice(`Saved historical copy: ${targetAbsolutePath}`);
+      new import_obsidian13.Notice(`Saved historical copy: ${targetAbsolutePath}`);
     } catch (error) {
-      new import_obsidian11.Notice(error instanceof Error ? error.message : String(error));
+      new import_obsidian13.Notice(error instanceof Error ? error.message : String(error));
     }
   }
   async restoreFileFromHistory(filePath, entry) {
@@ -19325,7 +19419,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     const tracked = expected.git.index;
     const execute = async () => {
       await this.git.restoreFile(filePath, entry, expected);
-      new import_obsidian11.Notice(`Using ${filePath} from ${entry.shortHash}.`);
+      new import_obsidian13.Notice(`Using ${filePath} from ${entry.shortHash}.`);
       await this.refreshVersionControlNow();
     };
     if (dirty || expected.file.exists && !tracked) {
@@ -19369,12 +19463,12 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
     try {
       await this.openDiffView(left, right);
     } catch (error) {
-      new import_obsidian11.Notice(gitFailureNotice(error, "diff"), 7e3);
+      new import_obsidian13.Notice(gitFailureNotice(error, "diff"), 7e3);
     }
   }
   async compareFileWith(first) {
     if (!isTextFile(first)) {
-      new import_obsidian11.Notice("Only text files can be compared.");
+      new import_obsidian13.Notice("Only text files can be compared.");
       return;
     }
     const second = await this.chooseTextFile(first.path);
@@ -19384,7 +19478,7 @@ var VaultVersionControlPlugin = class extends import_obsidian11.Plugin {
       const right = workingTreeDiffSource(second.path);
       await this.openDiffView(left, right);
     } catch (error) {
-      new import_obsidian11.Notice(gitFailureNotice(error, "diff"), 7e3);
+      new import_obsidian13.Notice(gitFailureNotice(error, "diff"), 7e3);
     }
   }
 };

@@ -1089,6 +1089,10 @@ body [data-path].vvc-history-preview-file {
   line-height: 1.6;
 }
 
+.setting-item.vvc-settings-panel {
+  display: block;
+}
+
 .vvc-settings-heading {
   display: flex;
   align-items: baseline;
@@ -2298,6 +2302,15 @@ label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
   max-width: 94vw;
   max-height: 92vh;
   padding: 16px 20px;
+}
+.modal.vvc-attachment-manager:has(.modal-content > .vvc-bulk-progress) {
+  width: min(460px, 94vw);
+}
+.vvc-attachment-manager .vvc-bulk-progress + [role="status"] {
+  overflow-wrap: anywhere;
+}
+.vvc-attachment-manager .vvc-bulk-progress ~ button {
+  align-self: flex-end;
 }
 .vvc-attachments.vvc-attachment-manager .modal-content {
   display: flex;

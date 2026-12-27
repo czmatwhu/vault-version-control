@@ -107,4 +107,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$RELEASE_TAG" main.js manifest.json styles.css "dist/vault-version-control-$RELEASE_TAG.zip" --title "Vault Version Control $RELEASE_TAG" --notes-file "docs/RELEASE_NOTES_$RELEASE_TAG.md" --verify-tag
+          gh release create "$RELEASE_TAG" main.js manifest.json styles.css --title "Vault Version Control $RELEASE_TAG" --notes-file "docs/RELEASE_NOTES_$RELEASE_TAG.md" --verify-tag
