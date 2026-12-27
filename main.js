@@ -2729,6 +2729,34 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// src/validation.ts
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function parseRecord(text) {
+  const value = JSON.parse(text);
+  if (!isRecord(value)) throw new Error("Expected a JSON object.");
+  return value;
+}
+function failureMessage(error) {
+  return isRecord(error) && typeof error.message === "string" ? error.message : String(error);
+}
+function errorCode(error) {
+  return isRecord(error) && typeof error.code === "string" ? error.code : void 0;
+}
+function revealFile(absolute) {
+  const electron = require("electron");
+  if (!isRecord(electron) || !isRecord(electron.shell) || typeof electron.shell.showItemInFolder !== "function") {
+    throw new Error("File manager unavailable.");
+  }
+  const shell = electron.shell;
+  shell.showItemInFolder(absolute);
+}
+
+// main.ts
+var import_promises = require("stream/promises");
+var import_child_process2 = require("child_process");
+
 // src/attachments/CleanupNotice.ts
 var import_obsidian2 = require("obsidian");
 
@@ -7353,8 +7381,8 @@ function standaloneStamp(host, name2) {
 }
 
 // src/attachments/StaticSvg.ts
+var import_util = require("util");
 var import_saxes = __toESM(require_saxes());
-var { TextDecoder } = require("util");
 var svgNamespace = "http://www.w3.org/2000/svg";
 var svgLimit = 2 * 1024 * 1024;
 var elements = /* @__PURE__ */ new Set([
@@ -7463,7 +7491,7 @@ function checkPaint(name2, value) {
 }
 function validateStaticSvg(bytes) {
   if (!bytes.byteLength || bytes.byteLength > svgLimit) reject();
-  const xml = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const xml = new import_util.TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const parser2 = new import_saxes.SaxesParser({ xmlns: true });
   let count = 0, depth = 0;
   for (const event of ["error", "doctype", "processinginstruction", "cdata"]) parser2.on(event, reject);
@@ -7520,25 +7548,26 @@ function checkRemote(url) {
     throw new DownloadProblem("Requires a public HTTPS address on port 443 without login credentials.");
   }
 }
-function publicLookup(host, options, done) {
+var publicLookup = (host, options, done) => {
+  const fail = (error) => done(error, void 0);
   dns.lookup(host, { all: true, verbatim: true }, (err, records) => {
     if (err || !records?.length) {
-      done(err?.code === "EAI_AGAIN" ? new RetryDownload("Temporary DNS failure.") : new DownloadProblem("DNS lookup failed. Check the host and network."));
+      fail(err?.code === "EAI_AGAIN" ? new RetryDownload("Temporary DNS failure.") : new DownloadProblem("DNS lookup failed. Check the host and network."));
       return;
     }
     if (records.some((r) => !publicAddress(r.address))) {
-      done(new DownloadProblem("Blocked non-public DNS answer. Check DNS or proxy settings, or choose a local copy."));
+      fail(new DownloadProblem("Blocked non-public DNS answer. Check DNS or proxy settings, or choose a local copy."));
       return;
     }
     const eligible = records.filter((r) => !options.family || r.family === options.family);
     if (!eligible.length) {
-      done(new DownloadProblem("No compatible public address."));
+      fail(new DownloadProblem("No compatible public address."));
       return;
     }
     if (options.all) done(null, eligible);
     else done(null, eligible[0].address, eligible[0].family);
   });
-}
+};
 function validateMedia(bytes, type, kind) {
   const mime = type.split(";")[0].trim().toLowerCase();
   const start = bytes.subarray(0, 16).toString("hex");
@@ -7580,14 +7609,15 @@ async function requestMedia(url, kind, signal, budget) {
     if (signal.aborted) throw new DownloadProblem("Cancelled.");
     if (budget.remaining <= 0) throw new DownloadProblem("Batch download limit reached.");
     const response = await new Promise((resolve, reject2) => {
-      const request = https.request(url, {
+      const options = {
         method: "GET",
         agent: false,
         autoSelectFamily: true,
         lookup: publicLookup,
         signal,
         headers: { "Accept-Encoding": "identity", Accept: kind === "pdf" ? "application/pdf" : "image/*" }
-      }, resolve);
+      };
+      const request = https.request(url, options, resolve);
       request.on("error", (e) => {
         if (e instanceof DownloadProblem) reject2(e);
         else if (["ECONNRESET", "ETIMEDOUT", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"].includes(e.code)) {
@@ -7617,6 +7647,7 @@ async function requestMedia(url, kind, signal, budget) {
       const chunks = [];
       let size2 = 0;
       for await (const chunk of response) {
+        if (!Buffer.isBuffer(chunk)) throw new DownloadProblem("Expected binary data.");
         if (signal.aborted) throw new DownloadProblem("Cancelled.");
         size2 += chunk.length;
         budget.remaining -= chunk.length;
@@ -7667,7 +7698,8 @@ async function readLocalCopy(file, kind) {
 }
 
 // src/attachments/RemoteLinks.ts
-var posix = require("path").posix;
+var pathApi = require("path");
+var posix = pathApi.posix;
 function referenceKey(label) {
   return label.slice(1, -1).trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -7882,11 +7914,12 @@ var AttachmentReferences = class {
     const drawing = isDrawing(source2, text);
     const kind = drawing ? "Protected" : "Referenced";
     if (/\.(canvas|excalidraw)$/i.test(source2)) {
-      const data = JSON.parse(text);
-      if (!data || typeof data !== "object" || /\.canvas$/i.test(source2) && !Array.isArray(data.nodes)) {
+      const data = parseRecord(text);
+      if ((data.nodes !== void 0 || /\.canvas$/i.test(source2)) && !Array.isArray(data.nodes)) {
         throw new Error("Cannot inspect drawing: " + source2);
       }
-      for (const node of data.nodes || []) {
+      for (const node of data.nodes ?? []) {
+        if (!isRecord(node)) throw new Error("Cannot inspect drawing: " + source2);
         if (typeof node.file === "string") this.resolve(source2, node.file, "Protected");
         if (typeof node.text === "string") this.readLinks(source2, node.text, "Protected");
       }
@@ -7936,10 +7969,11 @@ var AttachmentReferences = class {
 };
 
 // src/attachments/ImageEdits.ts
+var cryptoApi = require("crypto");
 var fs2 = require("fs");
 var path = require("path");
 var imagePattern = /\.(?:png|jpe?g|gif|webp|bmp|svg|avif|heic)$/i;
-var digest = (text) => require("crypto").createHash("sha256").update(text).digest("hex");
+var digest = (text) => cryptoApi.createHash("sha256").update(text).digest("hex");
 function imageSpans(text) {
   const start = /^\uFEFF?---[ \t]*\r?\n[\s\S]*?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text)?.[0].length || 0;
   const body = text.slice(start);
@@ -8015,7 +8049,7 @@ async function editorsReady(host) {
       host.checkReady();
       return;
     } catch (e) {
-      if (i >= 20 || !/Unsaved editor/.test(e.message)) throw e;
+      if (i >= 20 || !/Unsaved editor/.test(failureMessage(e))) throw e;
       await new Promise((resolve) => window.setTimeout(resolve, 50));
     }
   }
@@ -8127,7 +8161,7 @@ async function removeFolders(host, folders, signal, progress, notePaths) {
       fs3.rmdirSync(absolute);
       removed.push(folder.path);
     } catch (e) {
-      skipped.push(folder.path + " \xB7 " + e.message);
+      skipped.push(folder.path + " \xB7 " + failureMessage(e));
     }
   }
   return { removed, skipped };
@@ -8148,9 +8182,9 @@ function ensureRestoreParents(host, name2) {
 }
 
 // src/git/restore.ts
+var import_child_process = require("child_process");
+var import_crypto = require("crypto");
 var fs4 = require("fs");
-var { createHash } = require("crypto");
-var { spawn } = require("child_process");
 var RestoreSafetyError = class extends Error {
   constructor(message, backupPath) {
     super(message);
@@ -8174,7 +8208,7 @@ async function restoreSnapshot(absolute, blobId) {
   try {
     stat2 = fs4.lstatSync(absolute);
   } catch (error) {
-    if (error?.code !== "ENOENT" || blobId) throw error;
+    if (errorCode(error) !== "ENOENT" || blobId) throw error;
     return { exists: false, stamp: null, sha256: null, dev: null, ino: null, mode: null };
   }
   if (!stat2.isFile()) throw new Error("Target is not a regular file.");
@@ -8182,8 +8216,8 @@ async function restoreSnapshot(absolute, blobId) {
   try {
     const before = await handle.stat();
     if (!sameFile(stat2, before)) throw new Error("File changed before verification.");
-    const digest2 = createHash("sha256");
-    const gitDigest = blobId && createHash(blobId.length === 40 ? "sha1" : "sha256").update(`blob ${before.size}\0`);
+    const digest2 = (0, import_crypto.createHash)("sha256");
+    const gitDigest = blobId && (0, import_crypto.createHash)(blobId.length === 40 ? "sha1" : "sha256").update(`blob ${before.size}\0`);
     const chunk = Buffer.allocUnsafe(256 * 1024);
     let total2 = 0;
     while (total2 < before.size) {
@@ -8205,7 +8239,7 @@ async function restoreSnapshot(absolute, blobId) {
 }
 async function writeRestoreBlob(executable, cwd, blobId, handle) {
   await new Promise((resolve, reject2) => {
-    const child = spawn(executable, ["cat-file", "blob", blobId], {
+    const child = (0, import_child_process.spawn)(executable, ["cat-file", "blob", blobId], {
       cwd,
       windowsHide: true,
       stdio: ["ignore", handle.fd, "pipe"]
@@ -8227,11 +8261,19 @@ function verifyRestoreTemp(absolute, verified) {
 }
 
 // src/attachments/CleanupHistory.ts
+var bufferApi = require("buffer");
+var cryptoApi2 = require("crypto");
 var fs5 = require("fs");
 var path3 = require("path");
-var id = () => require("crypto").randomBytes(16).toString("hex");
+var id = () => cryptoApi2.randomBytes(16).toString("hex");
 var validId = /^[a-f0-9]{32}$/;
 var indexedId = /^(\d{13})-([a-f0-9]{32})-[a-f0-9]{32}(?:-notes)?$/;
+function validPatch(p) {
+  return isRecord(p) && typeof p.name === "string" && /\.(md|markdown)$/i.test(p.name) && typeof p.before === "string" && /^[a-f0-9]{64}$/.test(p.before) && typeof p.after === "string" && /^[a-f0-9]{64}$/.test(p.after) && Array.isArray(p.removed) && p.removed.length > 0 && p.removed.every((r) => isRecord(r) && typeof r.from === "number" && Number.isSafeInteger(r.from) && r.from >= 0 && typeof r.raw === "string" && r.raw.length > 0);
+}
+function hasRecordFields(entry) {
+  return typeof entry.id === "string" && typeof entry.batch === "string" && typeof entry.time === "number" && typeof entry.path === "string" && typeof entry.size === "number" && typeof entry.digest === "string" && typeof entry.trash === "string" && typeof entry.stamp === "string" && typeof entry.git === "string" && ["Tracked", "Ignored", "Untracked", "No repository", "Modified"].includes(entry.git) && typeof entry.state === "string" && ["pending", "moved", "restored"].includes(entry.state) && (entry.noteBatch === void 0 || typeof entry.noteBatch === "number") && (entry.notesOnly === void 0 || typeof entry.notesOnly === "boolean") && (entry.patches === void 0 || Array.isArray(entry.patches) && entry.patches.length > 0 && entry.patches.every(validPatch));
+}
 var managed = ".trash/vault-version-control/";
 function destination(entry) {
   return managed + entry.batch + "/" + entry.path;
@@ -8264,7 +8306,7 @@ var CleanupHistory = class {
   }
   async write(entry, initial = false) {
     const target = this.file(entry.id);
-    if (require("buffer").Buffer.byteLength(JSON.stringify(entry)) > 2 * 1024 * 1024 - 1024) throw new Error("Too many references for one cleanup.");
+    if (bufferApi.Buffer.byteLength(JSON.stringify(entry)) > 2 * 1024 * 1024 - 1024) throw new Error("Too many references for one cleanup.");
     const temp = target + "." + id() + ".tmp";
     const handle = await fs5.promises.open(temp, "wx", 384);
     try {
@@ -8291,14 +8333,15 @@ var CleanupHistory = class {
     const file = this.file(key2);
     const info = stat(file);
     if (!info?.isFile() || info.nlink !== 1 || info.size > 2 * 1024 * 1024) throw new Error("Unsafe cleanup record.");
-    const entry = JSON.parse(fs5.readFileSync(file, "utf8"));
+    const entry = parseRecord(fs5.readFileSync(file, "utf8"));
+    if (!hasRecordFields(entry)) throw new Error("Invalid cleanup record.");
     const name2 = entry?.path;
     const index = indexedId.exec(key2);
     const grouped = key2.endsWith("-notes");
     const note = grouped && typeof name2 === "string" && /\.(md|markdown)$/i.test(name2);
     if (grouped ? !Number.isSafeInteger(entry.noteBatch) || entry.noteBatch < 1 || entry.notesOnly || entry.patches || entry.trash !== destination(entry) : entry?.noteBatch !== void 0) throw new Error("Invalid note batch.");
-    if (entry?.patches !== void 0 && (!Array.isArray(entry.patches) || !entry.patches.length || entry.patches.some((p) => typeof p?.name !== "string" || !visiblePath(this.host, p.name) || !/\.(md|markdown)$/i.test(p.name) || !/^[a-f0-9]{64}$/.test(p.before) || !/^[a-f0-9]{64}$/.test(p.after) || !Array.isArray(p.removed) || !p.removed.length || p.removed.some((r) => !Number.isSafeInteger(r?.from) || r.from < 0 || typeof r.raw !== "string" || !r.raw)))) throw new Error("Invalid reference record.");
-    if (index && (entry?.time !== Number(index[1]) || entry?.batch !== index[2]) || entry?.id !== key2 || !validId.test(entry.batch) || !Number.isSafeInteger(entry.time) || typeof name2 !== "string" || (entry.notesOnly ? !entry.patches || entry.path !== entry.patches[0].name || entry.trash !== "" || entry.size !== 0 : !note && !attachmentPattern.test(name2)) || /[\\:\0]/.test(name2) || !visiblePath(this.host, name2) || !(note && entry.git === "Modified") && !["Tracked", "Ignored", "Untracked", "No repository"].includes(entry.git) || !Number.isSafeInteger(entry.size) || entry.size < 0 || !/^[0-9a-f]{64}$/.test(entry.digest) || !["pending", "moved", "restored"].includes(entry.state) || !entry.notesOnly && entry.state !== "pending" && entry.trash !== destination(entry) && !candidates(name2).includes(entry.trash)) {
+    if (entry.patches?.some((p) => !visiblePath(this.host, p.name))) throw new Error("Invalid reference record.");
+    if (index && (entry?.time !== Number(index[1]) || entry?.batch !== index[2]) || entry?.id !== key2 || !validId.test(entry.batch) || !Number.isSafeInteger(entry.time) || typeof name2 !== "string" || (entry.notesOnly ? !entry.patches || entry.path !== entry.patches[0].name || entry.trash !== "" || entry.size !== 0 : !note && !attachmentPattern.test(name2)) || /[\\:\0]/.test(name2) || !visiblePath(this.host, name2) || !note && entry.git === "Modified" || !Number.isSafeInteger(entry.size) || entry.size < 0 || !/^[0-9a-f]{64}$/.test(entry.digest) || !entry.notesOnly && entry.state !== "pending" && entry.trash !== destination(entry) && !candidates(name2).includes(entry.trash)) {
       throw new Error("Invalid cleanup record.");
     }
     return entry;
@@ -8541,7 +8584,7 @@ var CleanupHistory = class {
             this.prune(item.path);
           }
         } catch (e) {
-          errors.push(item.path + " \xB7 " + e.message);
+          errors.push(item.path + " \xB7 " + failureMessage(e));
         }
         if (i % 50 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
       }
@@ -8550,7 +8593,7 @@ var CleanupHistory = class {
         try {
           if (entry.state === "restored" || entry.notesOnly && entry.state === "moved") forget(entry);
         } catch (e) {
-          errors.push(entry.path + " \xB7 " + e.message);
+          errors.push(entry.path + " \xB7 " + failureMessage(e));
         }
       }
     });
@@ -8630,7 +8673,7 @@ var CleanupHistory = class {
           await this.restoreNoteBatch(entries, git, signal);
           restored.push(...entries.map((r) => r.path));
         } catch (e) {
-          errors.push(e.message);
+          errors.push(failureMessage(e));
         }
         return;
       }
@@ -8682,7 +8725,7 @@ var CleanupHistory = class {
           restored.push(entry.path);
           await this.write({ ...entry, state: "restored" });
         } catch (e) {
-          errors.push(selected.path + " \xB7 " + (e.message || String(e)));
+          errors.push(selected.path + " \xB7 " + failureMessage(e));
         }
       }
     });
@@ -9407,7 +9450,7 @@ function renderAttachment(line, row, host, close, context) {
     actions.addItem((item) => item.setTitle("Show in system explorer").onClick(() => {
       try {
         if (standaloneStamp(host, row.path) !== row.stamp) throw new Error();
-        require("electron").shell.showItemInFolder(host.checkedPath(row.path));
+        revealFile(host.checkedPath(row.path));
       } catch {
         new import_obsidian5.Notice("Cannot locate this attachment. Rescan.");
       }
@@ -9456,7 +9499,7 @@ var RemoteAttachments = class {
         if (isDrawing(name2, text)) return;
         found = remoteLinks(text);
       } catch (error) {
-        const reason = error.code === "ENOENT" ? "File no longer exists" : error.message === "Not a standalone file." ? "Protected file \xB7 multiple hard links or non-regular file" : "Cannot safely read this note";
+        const reason = errorCode(error) === "ENOENT" ? "File no longer exists" : failureMessage(error) === "Not a standalone file." ? "Protected file \xB7 multiple hard links or non-regular file" : "Cannot safely read this note";
         failures.push({ name: name2, reason });
         return;
       }
@@ -9989,7 +10032,7 @@ async function saveSelectedNotes(host, files, signal, progress) {
         try {
           await view.save();
         } catch (error) {
-          throw new Error("Could not save " + name2 + ". " + error.message);
+          throw new Error("Could not save " + name2 + ". " + failureMessage(error));
         }
       }
       if (fs7.readFileSync(path7, "utf8") !== text)
@@ -10076,6 +10119,7 @@ var NoteSelection = class {
 };
 
 // src/attachments/AttachmentScanner.ts
+var bufferApi2 = require("buffer");
 var fs8 = require("fs");
 var path5 = require("path");
 var source = /\.(md|markdown|canvas|excalidraw)$/i;
@@ -10224,7 +10268,7 @@ var AttachmentScanner = class {
         if (fingerprint(await handle.stat()) !== stamp) throw new Error("Source changed: " + name2);
         const bytes = await handle.readFile();
         const text = bytes.toString("utf8");
-        if (text.includes("\0") || text.includes("\uFFFD") && !bytes.equals(require("buffer").Buffer.from(text))) throw new Error("Cannot verify source encoding: " + name2);
+        if (text.includes("\0") || text.includes("\uFFFD") && !bytes.equals(bufferApi2.Buffer.from(text))) throw new Error("Cannot verify source encoding: " + name2);
         if (display && (remaining -= text.length * 2) >= 0) next.set(name2, { stamp, text });
         if (selection?.take(file, text, bytes.length, stamp, git)) continue;
         const proposed = project ? project(file, text) : text;
@@ -10416,8 +10460,8 @@ var AttachmentScanner = class {
             checkCancelled(signal);
             await this.history.begin(record);
           } catch (e) {
-            if (!["EACCES", "EPERM", "ENAMETOOLONG", "ENOENT"].includes(e.code) || e.path?.includes("cleanup-history")) throw e;
-            issues.push(row.path + " \xB7 " + e.message);
+            if (!isRecord(e) || !["EACCES", "EPERM", "ENAMETOOLONG", "ENOENT"].includes(errorCode(e)) || typeof e.path === "string" && e.path.includes("cleanup-history")) throw e;
+            issues.push(row.path + " \xB7 " + failureMessage(e));
             continue;
           }
           await this.verify(inventory, signal);
@@ -10431,9 +10475,9 @@ var AttachmentScanner = class {
           try {
             this.history.transfer(record);
           } catch (e) {
-            if (e.syscall !== "link" || !["EEXIST", "EACCES", "EPERM", "EXDEV", "EMLINK"].includes(e.code)) throw e;
+            if (!isRecord(e) || e.syscall !== "link" || !["EEXIST", "EACCES", "EPERM", "EXDEV", "EMLINK"].includes(errorCode(e))) throw e;
             await this.history.discardPending(record);
-            issues.push(row.path + " \xB7 " + e.message);
+            issues.push(row.path + " \xB7 " + failureMessage(e));
             continue;
           }
           moved.push(row.path);
@@ -10456,7 +10500,7 @@ var AttachmentScanner = class {
       });
       return { batchId, moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: batch.cancelled ? "Cancelled." : "" };
     } catch (e) {
-      return { batchId, moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: e.message || String(e) };
+      return { batchId, moved, issues, folders: cleanup.removed, folderIssues: cleanup.skipped, error: failureMessage(e) };
     }
   }
 };
@@ -10530,10 +10574,10 @@ var AttachmentManagerModal = class extends import_obsidian7.Modal {
   loadPreferences() {
     try {
       const stored = window.localStorage.getItem(this.storageKey);
-      if (stored) return JSON.parse(stored) ?? {};
+      if (stored) return parseRecord(stored);
       const { appId } = this.host.app;
       const legacy = appId && window.localStorage.getItem(appId + "-" + preferencesKey);
-      return legacy ? JSON.parse(legacy) ?? {} : {};
+      return legacy ? parseRecord(legacy) : {};
     } catch {
       return {};
     }
@@ -11335,8 +11379,8 @@ var ImageCleanup = class {
       });
       row = rows.find((r) => r.path === target.path);
     } catch (e) {
-      if (/cancelled/i.test(e.message)) throw e;
-      return fallback("Full reference check unavailable. " + e.message);
+      if (/cancelled/i.test(failureMessage(e))) throw e;
+      return fallback("Full reference check unavailable. " + failureMessage(e));
     }
     const current = sources.find((s) => s.name === file.path);
     if (!current || current.text !== text || !current.spans.some((s) => s.from === span.from && s.to === span.to))
@@ -11380,7 +11424,7 @@ var ImageCleanup = class {
           }
         });
       } catch (e) {
-        if (!/Rollback incomplete/.test(e.message) && (!move || this.host.app.vault.getAbstractFileByPath(record.path) === row?.file))
+        if (!/Rollback incomplete/.test(failureMessage(e)) && (!move || this.host.app.vault.getAbstractFileByPath(record.path) === row?.file))
           await history.discardPending(record);
         throw e;
       }
@@ -11710,7 +11754,8 @@ function registerNoteMenu(plugin, getHost) {
 // main.ts
 var import_state = require("@codemirror/state");
 var import_view = require("@codemirror/view");
-var { execFile } = require("child_process");
+var os = require("os");
+var crypto2 = require("crypto");
 var fs9 = require("fs");
 var path6 = require("path");
 var VIEW_TYPE = "vault-version-control-view";
@@ -11956,9 +12001,19 @@ function assertSupportedAttributeFile(name2, bytes) {
     throw new Error("Git LFS and custom clean/smudge filters or working-tree encoding are not supported by raw import/restore.");
   }
 }
+function commandArguments(args) {
+  if (!Array.isArray(args) || !args.length) throw new Error("Missing command arguments.");
+  const copy = [];
+  for (const arg of args) {
+    if (typeof arg !== "string" || arg.includes("\0")) throw new Error("Invalid command argument.");
+    copy.push(arg);
+  }
+  return copy;
+}
 function checkedVaultFilePath(vaultRoot, filePath) {
   const root = fs9.lstatSync(vaultRoot);
   if (!root.isDirectory() || root.isSymbolicLink()) throw new Error("Vault root is not a normal directory.");
+  if (typeof filePath !== "string") throw new Error("Unsafe or protected Vault file path.");
   const parts = filePath.split("/");
   if (!filePath || path6.isAbsolute(filePath) || filePath.includes("\0") || process.platform === "win32" && (filePath.includes("\\") || /^[a-z]:/i.test(filePath)) || parts.some((part) => !part || part === "." || part === ".." || /^\.git$/i.test(part)) || filePath === ".vvc-remote-import-pending") throw new Error("Unsafe or protected Vault file path.");
   let current = vaultRoot;
@@ -11968,7 +12023,7 @@ function checkedVaultFilePath(vaultRoot, filePath) {
       const info = fs9.lstatSync(current);
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Vault path contains an unsafe directory.");
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
     }
   }
   return path6.join(current, parts[parts.length - 1]);
@@ -11978,7 +12033,7 @@ function snapshotRegularFile(absolute) {
   try {
     stat2 = fs9.lstatSync(absolute);
   } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
+    if (errorCode(error) !== "ENOENT") throw error;
     return { exists: false, sha256: null, dev: null, ino: null, mode: null };
   }
   if (!stat2.isFile() || stat2.isSymbolicLink()) throw new Error("Target is not a regular file.");
@@ -11993,7 +12048,7 @@ function snapshotRegularFile(absolute) {
     }
     return {
       exists: true,
-      sha256: require("crypto").createHash("sha256").update(bytes).digest("hex"),
+      sha256: crypto2.createHash("sha256").update(bytes).digest("hex"),
       dev: before.dev,
       ino: before.ino,
       mode: before.mode & 511
@@ -12530,7 +12585,7 @@ function showRestoreFailure(error) {
   reveal.addEventListener("click", (event) => {
     event.stopPropagation();
     try {
-      require("electron").shell.showItemInFolder(error.backupPath);
+      revealFile(error.backupPath);
     } catch {
       new import_obsidian10.Notice("Open the backup path shown in the restore notice.");
     }
@@ -12593,13 +12648,13 @@ var GitService = class {
     try {
       report.metadataPresent = fs9.lstatSync(gitDir).isDirectory();
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
     }
     let rootInfo;
     try {
       rootInfo = fs9.lstatSync(rootMarker);
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
     }
     if (!rootInfo) {
       if (report.metadataPresent && fs9.existsSync(path6.join(gitDir, "vvc-import-pending"))) report.state = "legacy";
@@ -12624,7 +12679,7 @@ var GitService = class {
           if (!count) throw new Error("Interrupted import journal changed during inspection.");
           offset += count;
         }
-        journal = JSON.parse(data.toString("utf8"));
+        journal = parseRecord(data.toString("utf8"));
       } finally {
         fs9.closeSync(fd);
       }
@@ -12632,17 +12687,17 @@ var GitService = class {
       throw new Error("Interrupted import journal is invalid or changed; manual review is required.");
     }
     if (journal?.version !== 2) return report;
-    if (journal.phase !== "claiming-git-directory" || !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(journal.expectedHead) || !Array.isArray(journal.expectedFiles) || journal.expectedFiles.length > 1e5) {
+    if (journal.phase !== "claiming-git-directory" || typeof journal.expectedHead !== "string" || !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(journal.expectedHead) || !Array.isArray(journal.expectedFiles) || journal.expectedFiles.length > 1e5) {
       throw new Error("Interrupted import journal has invalid metadata.");
     }
     report.state = "journaled";
     report.expectedHead = journal.expectedHead;
     const hashAlgorithm = journal.expectedHead.length === 64 ? "sha256" : "sha1";
-    const crypto2 = require("crypto");
     const seen = /* @__PURE__ */ new Set();
     for (const entry of journal.expectedFiles) {
+      if (!isRecord(entry)) throw new Error("Interrupted import journal contains unsafe file metadata.");
       const filename = entry?.path;
-      if (typeof filename !== "string" || filename.length > 2048 || filename.startsWith("/") || filename.includes("\\") || !filename || filename.split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git" || part === ".vvc-remote-import-pending") || /[\u0000-\u001f\u007f]/.test(filename) || seen.has(filename) || !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(entry.objectId) || entry.objectId.length !== journal.expectedHead.length || !["100644", "100755", "120000"].includes(entry.mode)) {
+      if (typeof entry?.objectId !== "string" || typeof entry.mode !== "string" || typeof filename !== "string" || filename.length > 2048 || filename.startsWith("/") || filename.includes("\\") || !filename || filename.split("/").some((part) => !part || part === "." || part === ".." || part.toLowerCase() === ".git" || part === ".vvc-remote-import-pending") || /[\u0000-\u001f\u007f]/.test(filename) || seen.has(filename) || !/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(entry.objectId) || entry.objectId.length !== journal.expectedHead.length || !["100644", "100755", "120000"].includes(entry.mode)) {
         throw new Error("Interrupted import journal contains unsafe file metadata.");
       }
       seen.add(filename);
@@ -12657,7 +12712,7 @@ var GitService = class {
           const info = fs9.lstatSync(absolute);
           if (info.isSymbolicLink() && !(i === segments.length - 1 && entry.mode === "120000")) unsafe = true;
         } catch (error) {
-          if (error?.code === "ENOENT") missing = true;
+          if (errorCode(error) === "ENOENT") missing = true;
           else unsafe = true;
         }
         if (missing || unsafe) break;
@@ -12725,10 +12780,9 @@ var GitService = class {
     const vault = this.vaultPath;
     assertNoUnsavedMarkdownViews(this.plugin.app, vault);
     const executable = await this.effectiveExecutable();
-    const crypto2 = require("crypto");
     const algorithm = report.expectedHead.length === 64 ? "sha256" : "sha1";
     const readGit = (args) => new Promise((resolve, reject2) => {
-      execFile(executable, [
+      (0, import_child_process2.execFile)(executable, [
         "-c",
         "core.fsmonitor=false",
         "-c",
@@ -12837,7 +12891,7 @@ var GitService = class {
       const marker = fs9.lstatSync(inner);
       if (marker.isFile() && !marker.isSymbolicLink()) fs9.unlinkSync(inner);
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
     }
     fs9.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
   }
@@ -12853,7 +12907,7 @@ var GitService = class {
         throw new Error("Interrupted remote initialization detected. Git operations are paused to protect this Vault. Inspect the pending import and recover it before continuing; do not delete .git automatically.");
       }
     } catch (error) {
-      if (error?.code === "ENOENT") return;
+      if (errorCode(error) === "ENOENT") return;
       throw error;
     }
   }
@@ -12867,12 +12921,12 @@ var GitService = class {
   invalidateDetection() {
     this.detection = null;
   }
-  classifyGitFailure(message, errorCode) {
+  classifyGitFailure(message, errorCode2) {
     const text = String(message || "");
-    if (errorCode === "ENOENT" || /not found|cannot find|no such file or directory/i.test(text)) return "not_found";
+    if (errorCode2 === "ENOENT" || /not found|cannot find|no such file or directory/i.test(text)) return "not_found";
     if (/xcode license|license agreements|xcodebuild\s+-license|agree to the xcode/i.test(text)) return "xcode_license";
     if (/invalid active developer path|command line developer tools|xcode-select\s+--install|requires.*developer tools|xcrun:\s*error/i.test(text)) return "command_line_tools";
-    if (errorCode === "EACCES" || /permission denied|operation not permitted/i.test(text)) return "permission";
+    if (errorCode2 === "EACCES" || /permission denied|operation not permitted/i.test(text)) return "permission";
     return "other";
   }
   githubDesktopGitCandidates(localAppData) {
@@ -12934,7 +12988,7 @@ var GitService = class {
     if (path6.isAbsolute(executable)) return executable;
     const locator = process.platform === "win32" ? "where.exe" : "/usr/bin/which";
     return await new Promise((resolve) => {
-      execFile(locator, [executable], { encoding: "utf8", windowsHide: true }, (error, stdout) => {
+      (0, import_child_process2.execFile)(locator, [executable], { encoding: "utf8", windowsHide: true }, (error, stdout) => {
         if (error || !stdout) {
           resolve(executable);
           return;
@@ -12946,7 +13000,7 @@ var GitService = class {
   }
   async testExecutable(executable) {
     return await new Promise((resolve) => {
-      execFile(
+      (0, import_child_process2.execFile)(
         executable,
         ["--version"],
         {
@@ -13040,12 +13094,13 @@ var GitService = class {
     return environment.executable;
   }
   async run(args, allowedExitCodes = [0], cwd, alternateIndex) {
+    const argv = commandArguments(args);
     this.assertImportComplete();
     const executable = await this.effectiveExecutable();
     return await new Promise((resolve, reject2) => {
-      execFile(
+      (0, import_child_process2.execFile)(
         executable,
-        args,
+        argv,
         {
           cwd: cwd || this.vaultPath,
           ...alternateIndex ? { env: { ...process.env, GIT_INDEX_FILE: alternateIndex } } : {},
@@ -13071,12 +13126,13 @@ var GitService = class {
     });
   }
   async runBuffer(args, allowedExitCodes = [0], cwd) {
+    const argv = commandArguments(args);
     this.assertImportComplete();
     const executable = await this.effectiveExecutable();
     return await new Promise((resolve, reject2) => {
-      execFile(
+      (0, import_child_process2.execFile)(
         executable,
-        args,
+        argv,
         {
           cwd: cwd || this.vaultPath,
           windowsHide: true,
@@ -13110,6 +13166,7 @@ var GitService = class {
     return this.networkAbort !== null;
   }
   async runNetwork(args) {
+    const argv = commandArguments(args);
     this.assertImportComplete();
     if (this.networkAbort) throw new Error("Another remote Git operation is in progress.");
     const executable = await this.effectiveExecutable();
@@ -13117,7 +13174,7 @@ var GitService = class {
     this.networkAbort = controller;
     try {
       return await new Promise((resolve, reject2) => {
-        execFile(executable, args, {
+        (0, import_child_process2.execFile)(executable, argv, {
           cwd: this.vaultPath,
           windowsHide: true,
           encoding: "utf8",
@@ -13205,9 +13262,10 @@ ${error.message || ""}`.toLowerCase();
     throw new Error("GitHub CLI (gh) is not installed. Install it and run gh auth login, then try again.");
   }
   async githubCli(args) {
+    const argv = commandArguments(args);
     const executable = this.githubExecutable();
     return await new Promise((resolve, reject2) => {
-      execFile(executable, args, {
+      (0, import_child_process2.execFile)(executable, argv, {
         cwd: this.vaultPath,
         encoding: "utf8",
         windowsHide: true,
@@ -13272,12 +13330,12 @@ ${error.message || ""}`.toLowerCase();
       ]);
       let response;
       try {
-        response = JSON.parse(output);
+        response = parseRecord(output);
       } catch {
       }
       const cloneUrl = response?.clone_url;
       const match = typeof cloneUrl === "string" ? /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)\.git$/.exec(cloneUrl) : null;
-      if (!match || match[2].toLowerCase() !== repository.toLowerCase() || typeof response?.name !== "string" || response.name.toLowerCase() !== repository.toLowerCase() || response?.private !== (visibility === "private")) {
+      if (typeof cloneUrl !== "string" || !match || match[2].toLowerCase() !== repository.toLowerCase() || typeof response?.name !== "string" || response.name.toLowerCase() !== repository.toLowerCase() || response?.private !== (visibility === "private")) {
         throw new Error("GitHub may have created the repository, but its response could not be verified. Check GitHub and use Connect existing repository; do not create it again.");
       }
       createdUrl = this.validateRemoteUrl(cloneUrl);
@@ -13552,10 +13610,7 @@ ${error.message || ""}`.toLowerCase();
   async installPreparedRemoteBaseline(stage, prepared) {
     if (this.hasLocalRepository()) throw new Error("The Vault already contains Git metadata.");
     const vault = this.vaultPath;
-    const crypto2 = require("crypto");
     assertNoUnsavedMarkdownViews(this.plugin.app, vault);
-    const { spawn: spawn2 } = require("child_process");
-    const { pipeline } = require("stream/promises");
     const hashAlgorithm = prepared.preparedHead.length === 64 ? "sha256" : "sha1";
     if (!/^[0-9a-f]{40,64}$/.test(prepared.preparedHead) || !/^[0-9a-f]{40,64}$/.test(prepared.sourceHead)) {
       throw new Error("Invalid prepared Git commit identity.");
@@ -13691,7 +13746,7 @@ ${error.message || ""}`.toLowerCase();
     const copyBlob = async (file, objectId, mode) => {
       ensureParent(file);
       const target = path6.join(vault, ...file.split("/"));
-      const child = spawn2(executable, ["-C", stage, "cat-file", "blob", objectId], {
+      const child = (0, import_child_process2.spawn)(executable, ["-C", stage, "cat-file", "blob", objectId], {
         windowsHide: true,
         stdio: ["ignore", "pipe", "ignore"],
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }
@@ -13702,7 +13757,7 @@ ${error.message || ""}`.toLowerCase();
       });
       try {
         const output = fs9.createWriteStream(target, { flags: "wx", mode: mode === "100755" ? 493 : 420 });
-        const [, code] = await Promise.all([pipeline(child.stdout, output), exited]);
+        const [, code] = await Promise.all([(0, import_promises.pipeline)(child.stdout, output), exited]);
         if (code !== 0) throw new Error("Git could not extract an imported file blob.");
         fs9.chmodSync(target, mode === "100755" ? 493 : 420);
       } catch (error) {
@@ -13741,7 +13796,6 @@ ${error.message || ""}`.toLowerCase();
     fs9.unlinkSync(path6.join(vault, ".vvc-remote-import-pending"));
   }
   summarizePreparedImport(prepared, sourceBranch) {
-    const crypto2 = require("crypto");
     const snapshot = JSON.stringify({
       sourceHead: prepared.sourceHead,
       sourceBranch,
@@ -13764,7 +13818,6 @@ ${error.message || ""}`.toLowerCase();
     const validated = this.validateRemoteUrl(url);
     if (this.hasLocalRepository()) throw new Error("A Git repository already exists in this Vault.");
     if (this.isNetworkBusy()) throw new Error("Another remote Git operation is in progress.");
-    const os = require("os");
     const folder = fs9.mkdtempSync(path6.join(os.tmpdir(), "vvc-remote-import-"));
     const stage = path6.join(folder, "source");
     try {
@@ -13849,7 +13902,7 @@ ${error.message || ""}`.toLowerCase();
         const stat2 = fs9.lstatSync(indexFile);
         return [stat2.dev, stat2.ino, stat2.size, stat2.ctimeMs, stat2.mtimeMs].join(":");
       } catch (error) {
-        if (error?.code === "ENOENT") return "unborn";
+        if (errorCode(error) === "ENOENT") return "unborn";
         throw error;
       }
     };
@@ -14089,7 +14142,7 @@ ${error.message || ""}`.toLowerCase();
     if (!this.sameIgnoreEntry(before, await this.ignoreStageEntry())) {
       throw new Error("Staged .gitignore changed during Ignore; retry.");
     }
-    const tmp = fs9.mkdtempSync(path6.join(require("os").tmpdir(), "vvc-ignore-"));
+    const tmp = fs9.mkdtempSync(path6.join(os.tmpdir(), "vvc-ignore-"));
     const file = path6.join(tmp, "rules");
     try {
       fs9.writeFileSync(file, text, { flag: "wx", mode: 384 });
@@ -14228,7 +14281,7 @@ ${error.message || ""}`.toLowerCase();
           throw new Error("The Vault .gitignore must be valid UTF-8 without NUL bytes.");
         }
       } catch (error) {
-        if (error?.code !== "ENOENT") throw error;
+        if (errorCode(error) !== "ENOENT") throw error;
       }
       const stageBefore = await this.ignoreStageEntry();
       if (!stageBefore && await this.hasHead()) {
@@ -14469,7 +14522,6 @@ ${error.message || ""}`.toLowerCase();
     if (!author || !/^[0-9a-f]{40,64}$/.test(tree || "") || parents.some((sha) => !/^[0-9a-f]{40,64}$/.test(sha))) {
       throw new Error("Malformed original commit metadata.");
     }
-    const os = require("os");
     const hooksDir = fs9.mkdtempSync(path6.join(os.tmpdir(), "vvc-reword-hooks-"));
     let updated;
     try {
@@ -14486,7 +14538,7 @@ ${error.message || ""}`.toLowerCase();
         message
       ];
       updated = await new Promise((resolve, reject2) => {
-        execFile(executable, args, {
+        (0, import_child_process2.execFile)(executable, args, {
           cwd: this.vaultPath,
           windowsHide: true,
           encoding: "utf8",
@@ -14876,20 +14928,20 @@ ${rule}
         } catch {
         }
         if (!safe) throw new RestoreSafetyError(
-          `Restore failed after a concurrent file change. Current content was preserved. ${backedUp ? "Original backup: " + backupPath + "." : ""} ${error.message || error}`,
+          `Restore failed after a concurrent file change. Current content was preserved. ${backedUp ? "Original backup: " + backupPath + "." : ""} ${failureMessage(error)}`,
           backedUp ? backupPath : void 0
         );
         if (backedUp) {
           try {
             fs9.renameSync(backupPath, absolute);
           } catch (rollback) {
-            throw new RestoreSafetyError(`Rollback failed. Original backup retained at: ${backupPath}. ${rollback.message || rollback}`, backupPath);
+            throw new RestoreSafetyError(`Rollback failed. Original backup retained at: ${backupPath}. ${failureMessage(rollback)}`, backupPath);
           }
           backedUp = false;
           fs9.unlinkSync(description);
         } else if (installed.exists) fs9.unlinkSync(absolute);
       }
-      if (backedUp) throw new RestoreSafetyError(`${error.message || error} Original backup retained at: ${backupPath}`, backupPath);
+      if (backedUp) throw new RestoreSafetyError(`${failureMessage(error)} Original backup retained at: ${backupPath}`, backupPath);
       throw error;
     } finally {
       if (ownsTemp) {
@@ -14923,7 +14975,7 @@ ${rule}
       try {
         info = fs9.lstatSync(absolutePath);
       } catch (error) {
-        if (error?.code === "ENOENT") throw new Error(`Current local file is no longer on disk: ${source2.filePath}`);
+        if (errorCode(error) === "ENOENT") throw new Error(`Current local file is no longer on disk: ${source2.filePath}`);
         throw error;
       }
       if (!info.isFile() || info.isSymbolicLink()) {
@@ -15918,7 +15970,7 @@ var StartFromVersionModal = class extends import_obsidian10.Modal {
   }
 };
 function parseDiffSource(value) {
-  if (!value || typeof value !== "object") return null;
+  if (!isRecord(value)) return null;
   if (value.kind === "working-tree" && typeof value.filePath === "string") {
     return workingTreeDiffSource(value.filePath, typeof value.tracked === "boolean" ? value.tracked : void 0);
   }
@@ -18358,6 +18410,9 @@ var VaultVersionControlSettingTab = class extends import_obsidian10.PluginSettin
     }
   }
 };
+function hasSaveDialog(value) {
+  return isRecord(value) && isRecord(value.dialog) && typeof value.dialog.showSaveDialog === "function";
+}
 var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
   constructor() {
     super(...arguments);
@@ -18737,7 +18792,8 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
     });
   }
   async loadSettings() {
-    const loaded = await this.loadData() || {};
+    const data = await this.loadData();
+    const loaded = isRecord(data) ? data : {};
     delete loaded.diffFontSize;
     let gitMode = loaded.gitMode === "custom" ? "custom" : "auto";
     let gitExecutable = typeof loaded.gitExecutable === "string" ? loaded.gitExecutable : "";
@@ -18849,7 +18905,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
   async openTerminal() {
     if (process.platform !== "darwin") throw new Error("Open Terminal manually on this platform.");
     await new Promise((resolve, reject2) => {
-      execFile("/usr/bin/open", ["-a", "Terminal"], { windowsHide: true }, (error) => {
+      (0, import_child_process2.execFile)("/usr/bin/open", ["-a", "Terminal"], { windowsHide: true }, (error) => {
         if (error) reject2(new Error(error.message || "Unable to open Terminal."));
         else resolve();
       });
@@ -18858,7 +18914,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
   async startCommandLineToolsInstall() {
     if (process.platform !== "darwin") throw new Error("Command Line Tools installation is only available on macOS.");
     await new Promise((resolve, reject2) => {
-      execFile("/usr/bin/xcode-select", ["--install"], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
+      (0, import_child_process2.execFile)("/usr/bin/xcode-select", ["--install"], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
         if (error) {
           const message = (stderr || stdout || error.message || "Unable to start Command Line Tools installation.").trim();
           reject2(new Error(message));
@@ -19057,7 +19113,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
     const previewPath = this.historyPreviewFileName(filePath, entry);
     const previewFile = await this.app.vault.create(previewPath, content2);
     const snapshot = this.git.captureWorkingFileSnapshot(previewPath);
-    if (snapshot.sha256 !== require("crypto").createHash("sha256").update(content2, "utf8").digest("hex")) {
+    if (snapshot.sha256 !== crypto2.createHash("sha256").update(content2, "utf8").digest("hex")) {
       throw new Error("Historical preview changed during creation; the file was preserved.");
     }
     this.historyPreviewPaths.add(previewPath);
@@ -19104,7 +19160,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
       try {
         return fs9.realpathSync(value);
       } catch (error) {
-        if (error?.code !== "ENOENT") throw error;
+        if (errorCode(error) !== "ENOENT") throw error;
         return path6.join(fs9.realpathSync(path6.dirname(value)), path6.basename(value));
       }
     };
@@ -19114,7 +19170,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
       const sa = fs9.statSync(left), sb = fs9.statSync(right);
       return sa.ino !== 0 && sa.dev === sb.dev && sa.ino === sb.ino;
     } catch (error) {
-      if (error?.code !== "ENOENT") throw error;
+      if (errorCode(error) !== "ENOENT") throw error;
       return false;
     }
   }
@@ -19137,23 +19193,23 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
       try {
         fs9.unlinkSync(temp);
       } catch (error) {
-        if (error?.code !== "ENOENT") console.warn("Retained historical copy temp", temp, error);
+        if (errorCode(error) !== "ENOENT") console.warn("Retained historical copy temp", temp, error);
       }
     }
   }
   nativeSaveDialog() {
     try {
       const remote = require("@electron/remote");
-      if (remote?.dialog?.showSaveDialog) return remote;
+      if (hasSaveDialog(remote)) return remote;
     } catch {
     }
     try {
       const electron = require("electron");
-      if (electron?.remote?.dialog?.showSaveDialog) return electron.remote;
+      if (isRecord(electron) && hasSaveDialog(electron.remote)) return electron.remote;
     } catch {
     }
     const windowRemote = window?.electron?.remote;
-    if (windowRemote?.dialog?.showSaveDialog) return windowRemote;
+    if (hasSaveDialog(windowRemote)) return windowRemote;
     throw new Error("The system Save dialog is not available in this Obsidian desktop build.");
   }
   async saveHistoricalCopyAs(previewPath, sourcePath, entry) {
@@ -19173,8 +19229,8 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
     try {
       const currentWindow = typeof remote.getCurrentWindow === "function" ? remote.getCurrentWindow() : null;
       const result = currentWindow ? await remote.dialog.showSaveDialog(currentWindow, options) : await remote.dialog.showSaveDialog(options);
-      if (!result || result.canceled || !result.filePath) return;
-      let targetAbsolutePath = path6.resolve(String(result.filePath));
+      if (!isRecord(result) || result.canceled || typeof result.filePath !== "string" || !result.filePath) return;
+      let targetAbsolutePath = path6.resolve(result.filePath);
       const extension = path6.extname(targetAbsolutePath);
       if (!extension) {
         const sourceExtension = /\.(markdown|md)$/i.exec(sourcePath)?.[0] || ".md";
