@@ -976,8 +976,8 @@
   cursor: default;
 }
 
-.vvc-history-preview-file {
-  display: none !important;
+body [data-path].vvc-history-preview-file {
+  display: none;
 }
 
 .vvc-modal-title {
@@ -1334,21 +1334,21 @@
   font-size: var(--font-ui-smaller);
 }
 
-.vvc-diff-wrap-native-action {
-  display: inline-flex !important;
+.view-actions > button.view-action.vvc-diff-wrap-native-action {
+  display: inline-flex;
   align-items: center;
-  width: auto !important;
+  width: auto;
   min-width: max-content;
   gap: 4px;
-  padding-inline: 8px !important;
+  padding-inline: 8px;
 }
 
-.vvc-diff-wrap-native-action.is-active {
+.view-actions > button.view-action.vvc-diff-wrap-native-action.is-active {
   color: var(--text-accent);
 }
 
-.vvc-diff-wrap-native-action.is-hidden {
-  display: none !important;
+.view-actions > button.view-action.vvc-diff-wrap-native-action.is-hidden {
+  display: none;
 }
 
 .vvc-diff-wrap-action-label {
@@ -2293,13 +2293,13 @@ label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
 .vvc-note-delete summary { cursor: pointer; padding: 8px 0; font-weight: var(--font-medium); }
 .vvc-note-delete .vvc-attachment-list { max-height: 20vh; }
 
-.modal.vvc-attachments:has(.vvc-attachment-nav) {
+.modal.vvc-attachments.vvc-attachment-manager {
   width: min(1100px, 94vw);
   max-width: 94vw;
   max-height: 92vh;
   padding: 16px 20px;
 }
-.vvc-attachments:has(.vvc-attachment-nav) .modal-content {
+.vvc-attachments.vvc-attachment-manager .modal-content {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2320,7 +2320,7 @@ label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
 .vvc-attachments .vvc-batches { display: flex; flex-direction: column; min-height: 0; }
 .vvc-attachment-bar .vvc-attachment-path { min-width: min(220px,100%); }
 .vvc-attachments .vvc-media-row { padding: 5px 0; min-height: 46px; }
-.vvc-media-row:has(input) { cursor: pointer; }
+.vvc-media-row.vvc-selectable { cursor: pointer; }
 .vvc-media-row:hover { background: var(--background-modifier-hover); }
 .vvc-attachments .vvc-media-row .vvc-thumb,
 .vvc-attachments .vvc-more {
@@ -2360,7 +2360,7 @@ label.vvc-attachment-row:hover { background: var(--background-modifier-hover); }
 .modal.vvc-image-inspector { width: min(92vw,1100px); }
 .vvc-image-inspector img { width: 100%; max-height: 70vh; object-fit: contain; }
 @media (max-width: 720px) {
-  .modal.vvc-attachments:has(.vvc-attachment-nav) { padding: 12px; }
+  .modal.vvc-attachments.vvc-attachment-manager { padding: 12px; }
   .vvc-attachments .vvc-bulk-filters select { flex: 1 1 40%; }
   .vvc-attachments .vvc-attachment-tabs { gap: 2px; }
   .vvc-attachments .vvc-attachment-tabs button { padding: 0 6px; }

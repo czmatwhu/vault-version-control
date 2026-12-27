@@ -10588,7 +10588,7 @@ var AttachmentManagerModal = class extends import_obsidian7.Modal {
     if (this.staleLabel) this.staleLabel.textContent = "Vault changed \xB7 Rescan for current results";
   }
   onOpen() {
-    this.modalEl.classList.add("vvc-attachments");
+    this.modalEl.classList.add("vvc-attachments", "vvc-attachment-manager");
     this.category = this.start === "Orphaned" ? "Orphaned" : this.preferences.category;
     const page = this.preferences.pages[this.category];
     if (!this.start && Number.isSafeInteger(page) && page > 0) this.localState.page = page;
@@ -11044,6 +11044,7 @@ var AttachmentManagerModal = class extends import_obsidian7.Modal {
     const selectable = update && row.category === "Orphaned";
     const line = el(list, "div", "vvc-attachment-row vvc-media-row");
     if (selectable) {
+      line.classList.add("vvc-selectable");
       const box = el(line, "input");
       box.type = "checkbox";
       box.setAttribute("aria-label", row.path);
@@ -11758,6 +11759,10 @@ var os = require("os");
 var crypto2 = require("crypto");
 var fs9 = require("fs");
 var path6 = require("path");
+function refreshLeafHeader(leaf) {
+  const header = leaf;
+  if (typeof header.updateHeader === "function") header.updateHeader();
+}
 var VIEW_TYPE = "vault-version-control-view";
 var DIFF_VIEW_TYPE = "vault-version-control-diff-view";
 var DIFF_PAGE_ROWS = 3e3;
@@ -16168,7 +16173,7 @@ var DiffView = class extends import_obsidian10.ItemView {
     if (this.diffScrollRaf !== null) window.cancelAnimationFrame(this.diffScrollRaf);
     this.diffScrollRaf = null;
     this.stopProgressTimer();
-    this.leaf.updateHeader?.();
+    refreshLeafHeader(this.leaf);
     this.updateNativeHeader();
     if (!this.state.left || !this.state.right || !this.plugin.git?.canAutoRestoreDiff) {
       this.render();
@@ -16267,7 +16272,7 @@ var DiffView = class extends import_obsidian10.ItemView {
       this.clearProgressRefs();
       this.state.diffText = "";
       const message = error instanceof Error ? error.message : String(error);
-      this.leaf.updateHeader?.();
+      refreshLeafHeader(this.leaf);
       this.render(message);
       this.updateNativeHeader();
     }
@@ -18877,7 +18882,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
   }
   openPluginSettings() {
     const setting = this.app.setting;
-    if (!setting) {
+    if (typeof setting?.open !== "function") {
       new import_obsidian10.Notice("Open Settings \u2192 Community plugins \u2192 Vault Version Control.");
       return;
     }
@@ -18894,7 +18899,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
     }
     try {
       const electron = require("electron");
-      if (electron?.clipboard?.writeText) {
+      if (typeof electron?.clipboard?.writeText === "function") {
         electron.clipboard.writeText(text);
         return;
       }
@@ -18985,11 +18990,10 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
       markerRoot.setAttribute("data-vvc-history-preview-path", pathValue);
       const label = `${info.filePath} \xB7 Historical version (read-only) \xB7 ${info.entry.shortHash} \xB7 ${formatDate(info.entry.timestamp)}`;
       if (!view.__vvcOriginalGetDisplayText) {
-        view.__vvcOriginalGetDisplayText = view.getDisplayText?.bind(view);
+        view.__vvcOriginalGetDisplayText = view.getDisplayText;
       }
       view.getDisplayText = () => label;
-      const leafAny = leaf;
-      if (typeof leafAny.updateHeader === "function") leafAny.updateHeader();
+      refreshLeafHeader(leaf);
       const title2 = container.querySelector(".view-header-title");
       if (title2) {
         title2.textContent = label;
@@ -19047,8 +19051,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
       if (view.__vvcOriginalGetDisplayText) {
         view.getDisplayText = view.__vvcOriginalGetDisplayText;
         delete view.__vvcOriginalGetDisplayText;
-        const leafAny = leaf;
-        if (typeof leafAny.updateHeader === "function") leafAny.updateHeader();
+        refreshLeafHeader(leaf);
       }
     }
     const openPaths = this.historyPreviewOpenPaths();
@@ -19096,8 +19099,7 @@ var VaultVersionControlPlugin = class extends import_obsidian10.Plugin {
       } catch {
         continue;
       }
-      const leafAny = leaf;
-      if (typeof leafAny.detach === "function") leafAny.detach();
+      leaf.detach();
     }
   }
   async removeAllHistoryPreviewFiles() {
