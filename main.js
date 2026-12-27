@@ -18307,8 +18307,11 @@ var VaultVersionControlSettingTab = class extends import_obsidian13.PluginSettin
     return row.settingEl;
   }
   refreshSettings() {
-    if (typeof this.update === "function") this.update();
-    else this.renderLegacy();
+    if ((0, import_obsidian13.requireApiVersion)("1.13.0")) {
+      this.update();
+    } else {
+      this.renderLegacy();
+    }
   }
   // Obsidian before 1.13 calls display directly.
   display() {
